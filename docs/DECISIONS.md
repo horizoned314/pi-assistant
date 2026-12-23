@@ -1,0 +1,31 @@
+# Decisions
+
+- **Single host Pi 3B**: semua skrip, timer, TTS, dan notifikasi jalan di Raspberry Pi 3B headless; tidak ada ketergantungan Mac mini/server eksternal.
+- **Atomic write + `tmpfs`**: state/output ditulis via temp file di direktori yang sama + `os.replace`; state volatil (cooldown, lock, cache) di `/run/edge-assistant/` agar SD card awet.
+- **MQTT ditunda ke Phase 2**: Phase 1 tidak memuat MQTT broker; notifikasi keluar via Telegram HTTPS dan TTS lokal.
+- **Secret di `.env`**: URL `.ics`, token bot, dan chat ID hanya di `.env` (tidak di-commit); `.env.example` berisi placeholder.
+- **Python stdlib dulu**: parser iCal, HTTP, parser JSON, lockfile pakai stdlib; dependensi eksternal hanya ringan (mis. `espeak-ng` untuk TTS).
+- **Command parser deterministik**: prompt Telegram/mic dipetakan ke intent tervalidasi (`add`/`delete`/`list`/`help`) tanpa mengeksekusi shell string dari output LLM; tidak ada API LLM eksternal di Pi.
+- **Local overlay**: jadwal remote `.ics` tetap read-only; tambah/hapus jadwal masuk `var/local_events.json` lalu digabung atomik ke `calendar.json`.
+- **Telegram bot long-polling**: service `edge-telegram.service` hanya melayani `TELEGRAM_CHAT_ID`; support teks dan voice note (unduh file -> ffmpeg FLAC 16 kHz -> STT).
+- **STT cloud Groq Whisper (2026-12-23)**: Vosk tidak punya model Indonesia resmi; user memilih cloud gratis. `whisper-large-v3-turbo` via HTTPS stdlib, key `GROQ_API_KEY` di `.env`. Audio perintah keluar dari Pi ke Groq; hasil hanya teks yang divalidasi parser.
+- **Voice mic lokal**: `edge-voice.service` (VAD RMS + `arecord` 16 kHz + Groq STT + TTS espeak-ng). Butuh mic USB; tanpa `.venv`/model lokal.
+- **Kontrak alert ikut MASTER_PLAN**: `severity` = `warn|crit`, `component` = `disk|ram_swap|systemd|tailscale|tts|ics_sync`.
+- **Alarm berulang = aturan + ekspansi (2026-12-23)**: aturan `repeat: weekdays` di `local_events.json`, dijabarkan 14 hari ke `calendar.json` tiap rebuild (sync 15 mnt), jadi `alarm.py` tetap satu sumber data.
+- **Wake escalation & pomodoro di tick `edge-alarm` (2026-12-23)**: tanpa daemon baru; state di tmpfs, ack lewat file `wake_ack.json` agar bot tidak menulis state alarm (tanpa race).
+- **MQTT Mosquitto + client stdlib (2026-12-23)**: broker ~9 MB RSS; TLS CA sendiri (EC P-256, ekstensi strict utk Python 3.13), ACL pola `%u`; `mqtt_lite.py` QoS 0 dipakai Pi & agent (tanpa paho). Perangkat: agent Python allowlist (Linux/Windows), Android via app MQTT/Tasker.
+- **Mic + STT cloud**: daemon mic wajib kata panggil (`halo pi`/`asisten`) + batas STT/jam; pengecualian `bangun` saat alarm berbunyi.
+- **Bluetooth speaker = bluez-alsa A2DP sink (2026-12-23)**: tanpa PipeWire; radio default rfkill-block (WiFi berbagi chip); bot hanya start/stop `edge-bt*.service` via polkit, pairing jendela 120 s.
+- **TTS lokal Piper ditolak (2026-12-23)**: voice Indonesia butuh piper-tts 1.9 + onnxruntime (~300 MB); user minta TTS cloud agar Pi ringan. espeak-ng tetap fallback.
+- **Google Calendar via Apps Script (2026-12-23)**: gratis, tanpa kartu/OAuth di Pi; recurrence dijabarkan Google (ICS lama tidak expand RRULE: 10 dari 23 event salah). Bridge dilindungi `SECRET` 48 hex; `ICS_URL` jadi fallback.
+- **LLM = penerjemah, bukan eksekutor (2026-12-23)**: disetujui user; Groq cloud (Pi tak mampu LLM lokal), hanya menghasilkan string grammar bot yang divalidasi ulang; aksi berisiko butuh `ya`. Menggantikan larangan lama "tanpa API LLM eksternal".
+- **Tombol inline = token tmpfs sekali pakai (2026-12-23)**: callback_data tidak membawa perintah; grup dikonsumsi bersama, TTL per jenis; menggantikan `llm_pending.json`.
+- **Catatan & keuangan di SQLite + Sheets via bridge (2026-12-23)**: tanpa OAuth/scope baru di Pi; SQLite sumber offline, `synced=0` = retry queue; dua arah via trigger `stampEdit` (trigger simple `onEdit` tidak jalan di script standalone), terbaru menang.
+- **Study bridge tanpa browser di Pi (2026-12-23)**: Groq menulis prompt; agent laptop/PC membuka URL hardcode (Claude/Gemini) + clipboard; offline -> prompt ke Telegram.
+- **Watcher = timer oneshot, alert saat transisi (2026-12-23)**: RAM idle 0; tidak spam tiap 10 menit.
+- **SD hash-skip (2026-12-23)**: `calendar.json`/`ics_events.json` hanya ditulis bila isi berubah; `synced_at` berubah makna (lihat CONTRACTS §1); journald tetap persistent, log idle alarm dihapus.
+- **Tailscale tanpa logtail (2026-12-23)**: `TS_NO_LOGS_NO_SUPPORT=true` (drop-in systemd) menghentikan buffer log tailscaled di SD; journald sudah volatile bawaan Pi OS.
+- **Voice seperti ngobrol (2026-12-23)**: mic dibaca thread terus (antrean 60 s); TTS di thread + `tts_worker.py` persisten (stream ke mpg123); barge-in: saat Pi bicara VAD naik ke -25 dBFS dan menghentikan pemutar; kata stop; riwayat 4 giliran ke LLM (voice reset setelah jendela 20 s, Telegram 10 mnt); LLM dilarang mengarang fakta (pakai `cuaca`, `daftar jadwal`).
+- **Watchdog jaringan (2026-12-23)**: Pi sempat online tapi lepas WiFi (journal volatile, penyebab hilang). `edge-netwatch.timer` (root, 2 mnt): reconnect -> siklus radio -> restart NetworkManager -> reboot setelah ~20 mnt (hanya jika uptime > 30 mnt); log kejadian `var/netwatch.log`. WiFi power-save off (`wifi.powersave = 2`). Alert Tailscale jadi `warn` (dulu `crit` tanpa cooldown = diucapkan tiap 5 mnt).
+- **Healthcheck daya (2026-12-23)**: `vcgencmd get_throttled` (Pi sempat reboot karena under-voltage).
+- **Anti-overlap proses**: timer `.ics`/TTS/healthcheck pakai lockfile/singleton systemd agar tidak menumpuk di RAM 1 GB.

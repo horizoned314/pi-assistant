@@ -1,0 +1,22 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.venv-tts/
+models/
+
+# Runtime state / generated
+var/
+state/
+run/
+*.tmp
+calendar.json
+
+# Editor / OS
+.DS_Store
+*.swp

@@ -1,0 +1,8 @@
+[Unit]
+Description=Edge Assistant - network watchdog (reconnect WiFi, last resort reboot)
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -n /run/edge-netwatch.lock /bin/bash /home/pi/edge-assistant-rpi/scripts/netwatch.sh
+TimeoutStartSec=90

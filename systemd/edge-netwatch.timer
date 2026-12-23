@@ -1,0 +1,11 @@
+[Unit]
+Description=Edge Assistant - network watchdog every 2 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=2min
+AccuracySec=20s
+Unit=edge-netwatch.service
+
+[Install]
+WantedBy=timers.target

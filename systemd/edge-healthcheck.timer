@@ -1,0 +1,11 @@
+[Unit]
+Description=Edge Assistant - run healthcheck every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=edge-healthcheck.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,4 @@
+# Restart the voice daemon when a USB sound card (mic) is plugged in; stop it on unplug.
+# Install: sudo cp systemd/90-edge-mic.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+ACTION=="add", SUBSYSTEM=="sound", KERNEL=="controlC[0-9]*", SUBSYSTEMS=="usb", RUN+="/usr/bin/systemctl reset-failed edge-voice.service", RUN+="/usr/bin/systemctl --no-block restart edge-voice.service"
+ACTION=="remove", SUBSYSTEM=="sound", KERNEL=="controlC[0-9]*", ENV{ID_BUS}=="usb", RUN+="/usr/bin/systemctl --no-block stop edge-voice.service"

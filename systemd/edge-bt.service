@@ -1,0 +1,19 @@
+[Unit]
+Description=Edge Assistant - Bluetooth speaker mode (A2DP sink -> 3.5mm speaker)
+Requires=bluetooth.service bluealsa.service
+After=bluetooth.service bluealsa.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Only already-paired (trusted) devices can connect; pairing is edge-bt-pair.service.
+# Pi OS soft-blocks the BT radio; unblock while on, block again when off (WiFi shares the chip).
+ExecStartPre=/bin/sh -c 'for r in /sys/class/rfkill/rfkill*; do [ "$(cat $r/type)" = bluetooth ] && echo 0 > $r/soft; done; true'
+ExecStartPre=/bin/sleep 1
+ExecStart=/usr/bin/bluetoothctl power on
+ExecStart=/usr/bin/bluetoothctl system-alias "Edge Speaker"
+ExecStart=/usr/bin/bluetoothctl discoverable off
+ExecStart=/usr/bin/systemctl restart bluealsa-aplay.service
+ExecStop=-/usr/bin/bluetoothctl discoverable off
+ExecStop=-/usr/bin/bluetoothctl power off
+ExecStopPost=/bin/sh -c 'for r in /sys/class/rfkill/rfkill*; do [ "$(cat $r/type)" = bluetooth ] && echo 1 > $r/soft; done; true'

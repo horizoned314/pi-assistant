@@ -1,0 +1,32 @@
+[Unit]
+Description=Edge Assistant - Telegram command bot (text + voice note)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+SupplementaryGroups=audio
+WorkingDirectory=/home/pi/edge-assistant-rpi
+EnvironmentFile=/home/pi/edge-assistant-rpi/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /home/pi/edge-assistant-rpi/scripts/telegram_bot.py --env-file /home/pi/edge-assistant-rpi/.env --state-dir /run/edge-assistant
+Restart=always
+RestartSec=5
+TimeoutStopSec=10
+RuntimeDirectory=edge-assistant
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/run/edge-assistant /home/pi/edge-assistant-rpi/var
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

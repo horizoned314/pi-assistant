@@ -1,0 +1,14 @@
+[Unit]
+Description=Edge Assistant - Bluetooth pairing window (2 minutes, Just Works)
+Requires=edge-bt.service
+After=edge-bt.service
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/bluetoothctl pairable on
+ExecStartPre=/usr/bin/bluetoothctl discoverable-timeout 120
+ExecStartPre=/usr/bin/bluetoothctl discoverable on
+# bt-agent auto-accepts pairing (no PIN on a headless speaker); window closes after 120 s.
+ExecStart=/usr/bin/timeout 120 /usr/bin/bt-agent --capability=NoInputNoOutput
+SuccessExitStatus=124
+ExecStopPost=/bin/bash /home/pi/edge-assistant-rpi/scripts/bt_pair_finish.sh

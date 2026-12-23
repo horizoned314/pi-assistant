@@ -1,0 +1,25 @@
+[Unit]
+Description=Edge Assistant - self-healthcheck (disk, RAM/swap, systemd, Tailscale)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/edge-assistant-rpi
+EnvironmentFile=/home/pi/edge-assistant-rpi/.env
+RuntimeDirectory=edge-assistant
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/flock -n /run/edge-assistant/healthcheck.lock /usr/bin/python3 /home/pi/edge-assistant-rpi/scripts/healthcheck.py --env-file /home/pi/edge-assistant-rpi/.env --state-dir /run/edge-assistant
+TimeoutStartSec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/run/edge-assistant
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=128M

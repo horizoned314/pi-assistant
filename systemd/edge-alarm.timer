@@ -1,0 +1,10 @@
+[Unit]
+Description=Edge Assistant - run alarm check every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=5s
+Unit=edge-alarm.service
+
+[Install]
+WantedBy=timers.target

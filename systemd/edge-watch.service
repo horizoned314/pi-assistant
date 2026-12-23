@@ -1,0 +1,25 @@
+[Unit]
+Description=Edge Assistant - uptime/TLS/page-diff watcher (passive GET)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/edge-assistant-rpi
+EnvironmentFile=/home/pi/edge-assistant-rpi/.env
+RuntimeDirectory=edge-assistant
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/flock -n /run/edge-assistant/watch.lock /usr/bin/python3 /home/pi/edge-assistant-rpi/scripts/watch.py --env-file /home/pi/edge-assistant-rpi/.env
+TimeoutStartSec=300
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/run/edge-assistant
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=96M

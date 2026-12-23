@@ -1,0 +1,28 @@
+[Unit]
+Description=Edge Assistant - alarms, wake escalation, briefing, pomodoro tick
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=pi
+Group=pi
+SupplementaryGroups=audio
+WorkingDirectory=/home/pi/edge-assistant-rpi
+EnvironmentFile=/home/pi/edge-assistant-rpi/.env
+RuntimeDirectory=edge-assistant
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=-/usr/bin/flock -n /run/edge-assistant/pomodoro-tick.lock /usr/bin/python3 /home/pi/edge-assistant-rpi/scripts/pomodoro.py --env-file /home/pi/edge-assistant-rpi/.env --state-dir /run/edge-assistant
+ExecStart=/usr/bin/flock -n /run/edge-assistant/alarm.lock /usr/bin/python3 /home/pi/edge-assistant-rpi/scripts/alarm.py --env-file /home/pi/edge-assistant-rpi/.env --calendar /home/pi/edge-assistant-rpi/var/calendar.json --state-dir /run/edge-assistant
+# Briefing + wake escalation TTS can exceed a minute; flock skips overlapping ticks.
+TimeoutStartSec=170
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/run/edge-assistant
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=128M
