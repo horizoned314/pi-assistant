@@ -87,6 +87,10 @@ class CallbackTests(unittest.TestCase):
         self.assertEqual(len(calls[0].args), 2)
         self.assertEqual(calls[1].args[2], {"inline_keyboard": [[{"text": "A"}]]})
 
+    def test_handle_text_preserves_buttons(self):
+        self.bot.handle_message({"chat": {"id": int(CHAT)}, "text": "pomodoro"})
+        self.assertIn("inline_keyboard", self.api.send_message.call_args.args[2])
+
 
 if __name__ == "__main__":
     unittest.main()

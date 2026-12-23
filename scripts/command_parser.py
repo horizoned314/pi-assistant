@@ -422,6 +422,9 @@ def parse_command(
     if m:
         return {"action": "briefing", "day": 1 if m.group(1) == "besok" else 0}
 
+    if re.fullmatch(r"(?:cek |status |info )?(?:kesehatan|health(?:check)?)(?: pi)?|(?:cek |status )pi", low):
+        return {"action": "pi_health"}
+
     if re.fullmatch(r"(?:stop|berhenti|hentikan|selesai|batal)\s+pomodoro|pomodoro\s+(?:stop|selesai)", low):
         return {"action": "pomodoro", "op": "stop"}
     if re.fullmatch(r"(?:status\s+pomodoro|pomodoro\s+status)", low):

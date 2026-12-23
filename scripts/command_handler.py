@@ -179,6 +179,22 @@ def _volume(intent: dict, env) -> str:
     return f"OK volume speaker Pi {level}% (alarm bangun tetap 100%)."
 
 
+def _pi_health(env) -> str:
+    import healthcheck
+
+    alerts, m = healthcheck.run_checks(env=env)
+    parts = [f"Disk {m.get('disk_pct', '?')}%", f"RAM {m.get('ram_pct', '?')}%",
+             f"Swap {m.get('swap_pct', '?')}%"]
+    if "tailscale_state" in m:
+        parts.append(f"Tailscale {m['tailscale_state']}")
+    if "throttled" in m:
+        parts.append(f"Daya {m['throttled']}")
+    head = "Status Pi: " + ("SEHAT" if not alerts else f"{len(alerts)} MASALAH") + f" ({', '.join(parts)})"
+    if not alerts:
+        return head
+    return head + "\n" + "\n".join(f"- [{a['severity']}] {a['component']}: {a['message']}" for a in alerts)
+
+
 def _location(intent: dict, env, calendar_path) -> str:
     import briefing
 
@@ -641,6 +657,8 @@ def _dispatch(intent: dict, env, now: datetime, tz, calendar_path) -> str:
             import briefing
 
             return briefing.build_briefing(env, calendar_path, now, day=intent.get("day", 0))
+        if action == "pi_health":
+            return _pi_health(env)
         if action == "pomodoro":
             return _pomodoro(intent, env)
         if action == "bluetooth":

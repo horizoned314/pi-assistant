@@ -269,6 +269,17 @@ class PowerTests(unittest.TestCase):
         self.assertEqual((alerts[0]["component"], alerts[0]["cooldown_sec"]), ("power", 86400))
         self.assertEqual(self.run_flags("garbage"), ([], {}))
 
+    def test_pi_health_command(self):
+        import command_handler
+        with mock.patch.object(
+            healthcheck, "run_checks",
+            return_value=([{"severity": "crit", "component": "systemd", "message": "edge-voice.service failed"}],
+                          {"disk_pct": 14.0, "ram_pct": 25.0, "swap_pct": 0.0, "throttled": "0x0"}),
+        ):
+            out = command_handler.handle_text("status pi", env={})
+        self.assertIn("1 MASALAH", out)
+        self.assertIn("edge-voice.service failed", out)
+
 
 if __name__ == "__main__":
     unittest.main()

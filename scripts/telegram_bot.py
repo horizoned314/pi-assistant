@@ -226,11 +226,12 @@ class TelegramBot:
             print(f"telegram command failed: {type(exc).__name__}", file=sys.stderr)
             reply = "Maaf: gagal memproses perintah."
         full = prefix + reply
-        self._safe_send(full)
+        self._safe_send(full, getattr(reply, "buttons", None))
         return full
 
-    def _safe_send(self, text: str) -> None:
-        markup = getattr(text, "buttons", None)
+    def _safe_send(self, text: str, markup: dict | None = None) -> None:
+        if markup is None:
+            markup = getattr(text, "buttons", None)
         for i in range(0, max(len(text), 1), 3900):  # long study prompts span messages
             last = i + 3900 >= len(text)
             try:
