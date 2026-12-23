@@ -423,6 +423,51 @@ class CloudTtsTests(TmpCase):
         self.assertEqual(calls, ["/x/edge-tts", "espeak-ng"])
 
 
+class PiperChainTests(TmpCase):
+    def test_edge_then_piper_then_espeak(self):
+        import subprocess
+
+        env = {**self.env, "TTS_BACKEND": "edge,piper", "TTS_EDGE_BIN": "/x/edge-tts",
+               "TTS_PIPER_BIN": "/x/piper", "TTS_PIPER_MODEL": "/x/id.onnx",
+               "CALENDAR_PATH": str(self.cal)}
+        cfg = alarm.tts_config(env)
+        self.assertEqual(cfg["backends"], ["edge", "piper", "espeak"])
+        calls, mode = [], {"piper": "ok"}
+
+        def fake(argv, **kw):
+            calls.append((argv[0], kw.get("input")))
+            if argv[0] == "/x/edge-tts":
+                raise subprocess.CalledProcessError(1, argv)  # offline
+            if argv[0] == "/x/piper":
+                if mode["piper"] == "slow":
+                    raise subprocess.TimeoutExpired(argv, 30)
+                Path(argv[-1]).write_bytes(b"RIFF")
+            return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+        with mock.patch.object(alarm.subprocess, "run", fake), mock.patch("sys.stderr", io.StringIO()):
+            alarm.speak("$(reboot) halo", "lead", cfg)
+            self.assertEqual([c[0] for c in calls], ["/x/edge-tts", "/x/piper", "aplay"])
+            self.assertEqual(calls[1][1], b"$(ribut) halo")  # text via stdin, never argv
+            calls.clear()
+            mode["piper"] = "slow"
+            alarm.speak("baru", "lead", cfg)
+            self.assertEqual([c[0] for c in calls], ["/x/edge-tts", "/x/piper", "espeak-ng"])
+            calls.clear()
+            alarm.speak("lagi", "lead", cfg, skip=("edge",))
+            self.assertEqual([c[0] for c in calls], ["/x/piper", "espeak-ng"])
+
+    def test_bilingual_voice_and_phonetic_offline(self):
+        cfg = alarm.tts_config(self.env)
+        self.assertEqual(alarm.pick_edge_voice("Selamat pagi, jadwal hari ini kosong.", cfg),
+                         "id-ID-GadisNeural")
+        self.assertEqual(alarm.pick_edge_voice("Pengingat deadline laporan pukul 09:00", cfg),
+                         "en-US-AvaMultilingualNeural")
+        self.assertEqual(alarm.pick_edge_voice("Weekly architecture review", cfg),
+                         "en-US-AvaMultilingualNeural")
+        self.assertEqual(alarm._phonetic_id("Deadline meeting jam 9, snooze 5 menit"),
+                         "dedlain miting jam 9, snus 5 menit")
+
+
 class BriefingTests(TmpCase):
     def test_sections(self):
         def ev(uid, title, start, kind="event"):
@@ -568,6 +613,20 @@ class PomodoroTests(TmpCase):
             "status pomodoro", now=NOW, env=self.env, calendar_path=self.cal))
         self.assertIn("dihentikan setelah 0 sesi", command_handler.handle_text(
             "stop pomodoro", now=NOW, env=self.env, calendar_path=self.cal))
+
+    def test_tick_notifies_devices(self):
+        import devices
+        t = 1_000_000.0
+        pomodoro.start(self.env, focus=1, now_ts=t)
+        self.env["MQTT_PASSWORD"] = "secret"
+        with mock.patch.object(pomodoro.alarm, "speak"), \
+             mock.patch.object(pomodoro.notify, "send_alert"), \
+             mock.patch.object(devices, "online_with", return_value=["laptop"]), \
+             mock.patch.object(devices, "send_command") as send_cmd:
+            self.assertEqual(pomodoro.tick(self.env, now_ts=t + 60), 0)
+        send_cmd.assert_called_once()
+        self.assertEqual(send_cmd.call_args.args[:2], ("laptop", "notify"))
+        self.assertIn("Istirahat", send_cmd.call_args.args[2]["text"])
 
 
 if __name__ == "__main__":

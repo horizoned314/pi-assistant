@@ -99,8 +99,8 @@ class TtsWorker:
         self.lock = threading.Lock()
 
     def say(self, text: str, cfg: dict) -> bool:
-        req = json.dumps({"text": text, "voice": cfg.get("edge_voice"), "rate": "+5%",
-                          "cache_dir": cfg.get("cache_dir")})
+        req = json.dumps({"text": text, "voice": alarm.pick_edge_voice(text, cfg),
+                          "rate": "+5%", "cache_dir": cfg.get("cache_dir")})
         with self.lock:
             for _ in range(2):  # one restart if the worker died
                 try:
@@ -237,7 +237,7 @@ class Speaker:
                     alarm.apply_volume(cfg["volume"], cfg)
                 ok = cfg.get("backend") == "edge" and self.worker and self.worker.say(spoken, cfg)
                 if not ok and not self.stopped:  # a barge-in must not trigger the fallback voice
-                    alarm.speak(spoken, "lead", cfg)  # espeak / CLI fallback
+                    alarm.speak(spoken, "lead", cfg, skip=("edge",))  # worker already tried cloud
             except Exception as exc:
                 print(f"voice tts failed: {type(exc).__name__}", file=sys.stderr, flush=True)
             finally:

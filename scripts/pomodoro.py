@@ -59,6 +59,18 @@ def _clock(ts: float) -> str:
     return datetime.fromtimestamp(ts).astimezone().strftime("%H:%M")
 
 
+def _notify_devices(text: str, env) -> None:
+    if not env.get("MQTT_PASSWORD"):
+        return
+    try:
+        import devices
+
+        for dev in devices.online_with("notify", env=env):
+            devices.send_command(dev, "notify", {"text": text[:200]}, env=env)
+    except Exception as exc:
+        print(f"pomodoro device notify failed: {type(exc).__name__}", file=sys.stderr)
+
+
 def start(env, focus: int = 25, short: int = 5, long_: int = 15,
           now_ts: float | None = None) -> str:
     now_ts = time.time() if now_ts is None else now_ts
@@ -66,8 +78,10 @@ def start(env, focus: int = 25, short: int = 5, long_: int = 15,
              "focus": focus, "short": short, "long": long_}
     with _locked(env) as path:
         atomic_write_json(path, state)
-    return (f"Pomodoro mulai: fokus {focus} menit (sampai {_clock(state['ends_at'])}), "
-            f"istirahat {short}/{long_} menit. Notifikasi non-darurat ditahan saat fokus.")
+    msg = (f"Pomodoro mulai: fokus {focus} menit (sampai {_clock(state['ends_at'])}), "
+           f"istirahat {short}/{long_} menit. Notifikasi non-darurat ditahan saat fokus.")
+    _notify_devices(f"Pomodoro fokus {focus} menit (sampai {_clock(state['ends_at'])})", env)
+    return msg
 
 
 def stop(env) -> str:
@@ -76,7 +90,9 @@ def stop(env) -> str:
         path.unlink(missing_ok=True)
     if not data:
         return "Pomodoro tidak sedang berjalan."
-    return f"Pomodoro dihentikan setelah {data.get('count', 0)} sesi fokus."
+    msg = f"Pomodoro dihentikan setelah {data.get('count', 0)} sesi fokus."
+    _notify_devices(msg, env)
+    return msg
 
 
 def status(env, now_ts: float | None = None) -> str:
@@ -165,6 +181,7 @@ def tick(env=None, now_ts: float | None = None, dry_run: bool = False) -> int:
         ok = True
     except Exception as exc:
         print(f"pomodoro telegram failed: {type(exc).__name__}", file=sys.stderr)
+    _notify_devices(text, env)
     print(f"pomodoro: {text}")
     return 0 if ok else 1
 

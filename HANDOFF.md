@@ -2,7 +2,7 @@
 
 Status per 2026-12-23 malam. Baca bersama `AGENTS.md` (aturan), `SESSION.md` (status singkat),
 `docs/CONTRACTS.md` (skema/payload), `docs/DECISIONS.md` (alasan arsitektur), `docs/VERIFY.md`
-(langkah verifikasi). Repo belum `git init`; sumber kebenaran = folder laptop
+(langkah verifikasi). Repo git: `origin git@github.com:horizoned314/pi-assistant.git` (branch master); sumber kebenaran = folder laptop
 `~/Documents/edge-assistant-rpi`, di-deploy dengan `rsync` ke Pi.
 
 ## 1. Akses & lingkungan
@@ -14,7 +14,7 @@ Status per 2026-12-23 malam. Baca bersama `AGENTS.md` (aturan), `SESSION.md` (st
 - Deploy: `rsync -a --exclude=__pycache__ scripts systemd agent gcal docs pi@192.168.1.30:/home/pi/edge-assistant-rpi/`
   lalu `sudo cp systemd/<unit> /etc/systemd/system/ && sudo systemctl daemon-reload` bila unit berubah,
   dan `sudo systemctl restart edge-telegram edge-voice` bila kode Python bot/voice berubah.
-- Tes: `for t in scripts/test_*.py; do python3 $t; done` (101 test, semua OK lokal & Pi).
+- Tes: `for t in scripts/test_*.py; do python3 $t; done` (106 test, semua OK lokal; `test_netwatch.py` pakai fake ip/ping/nmcli).
   Pakai `PYTHONDONTWRITEBYTECODE=1`; test harus terisolasi dari `var/` & `/run` asli (pola: env
   `CALENDAR_PATH`/`NOTIFY_STATE_DIR` ke tempdir).
 - Secret hanya di `/home/pi/edge-assistant-rpi/.env` (600): `ICS_URL`, `TELEGRAM_BOT_TOKEN`,
@@ -35,7 +35,7 @@ Status per 2026-12-23 malam. Baca bersama `AGENTS.md` (aturan), `SESSION.md` (st
 | `mosquitto` | daemon | MQTT 127.0.0.1:1883 + 8883 TLS, ACL `%u` |
 | `edge-bt*.service` | on demand | speaker Bluetooth (polkit: user pi boleh start/stop) |
 
-RAM terpakai ~225 MB / 904 MB. State volatil di `/run/edge-assistant/` (tmpfs). Journald Pi OS volatile.
+Tambahan 2026-12-24: AdGuard Home (DNS :53, UI :3000), ufw aktif, Piper TTS offline, tool CLI; detail + rollback di `docs/STACK.md`. RAM available ~625 MB. State volatil di `/run/edge-assistant/` (tmpfs). Journald Pi OS volatile.
 
 ## 3. Fitur & modul (`scripts/`)
 
@@ -71,7 +71,7 @@ mic Jieli level OK + wake word; netwatch jalur sehat.
 ## 5. Belum dites / terbuka
 
 - Tombol inline dari HP asli; alarm + eskalasi + snooze sungguhan; pairing Bluetooth HP.
-- Barge-in & kata stop dengan suara langsung (baru unit test); netwatch saat WiFi benar-benar putus.
+- Barge-in & kata stop dengan suara langsung (baru unit test); netwatch saat WiFi benar-benar putus (logika eskalasi sudah dites dengan fake).
 - Kualitas STT kalimat panjang masih kadang salah (contoh "Prih"); alarm salah dengar `#b88f3f` besok
   07:00 masih ada — tanyakan user sebelum menghapus.
 - Angka tulis SD idle bersih belum didapat (pengukuran selalu tercampur SSH/deploy).
@@ -98,4 +98,4 @@ mic Jieli level OK + wake word; netwatch jalur sehat.
 1. Konfirmasi adaptor daya diganti; cek `vcgencmd get_throttled` = `0x0` setelah boot bersih.
 2. Tes suara langsung: "halo pi" -> perintah -> sela saat Pi bicara -> "stop".
 3. Tanyakan user soal alarm "Prih" `#b88f3f`.
-4. `git init` + `.gitignore` sudah siap (pastikan `.env`, `var/`, `.venv*` tidak ter-commit).
+4. Commit hanya bila user minta; cek `git ls-files` tidak memuat `.env`, `var/`, `.venv*`.

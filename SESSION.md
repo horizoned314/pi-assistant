@@ -9,7 +9,7 @@ Completed:
 - Tests: 90 OK lokal & Pi (`test_buttons`, `test_capture`, `test_study`, `test_watch` baru; `voice_prompt` wake-word tanda baca + sapaan `"Halo, saya siap membantu."`).
 - Deploy Pi 2026-12-23: `edge-voice.service` aktif (`plughw:1,0`), `mosquitto` & semua timer aktif; hash-skip OK (mtime `17:25:28` tetap); `sd_writes.sh 1` = `92 KB/min (~129 MB/day)`.
 
-- Netwatch (`edge-netwatch.timer`, WiFi powersave off) + alert Tailscale `warn`; voice barge-in/stop/riwayat + `cuaca [besok]`; briefing besok; laptop agent (systemd user) + hp via Telegram; 101 test OK.
+- Netwatch (`edge-netwatch.timer`, WiFi powersave off) + alert Tailscale `warn`; voice barge-in/stop/riwayat + `cuaca [besok]`; briefing besok; laptop agent (systemd user) + hp via Telegram; 2026-12-24: AdGuard+ufw+Piper+tools (`docs/STACK.md`); 107 test OK.
 In Progress:
 - User: deploy versi baru `gcal/Code.gs` (Deploy > Manage > New version) agar Sheets aktif; copy ulang agent ke laptop.
 

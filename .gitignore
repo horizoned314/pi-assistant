@@ -20,3 +20,4 @@ calendar.json
 # Editor / OS
 .DS_Store
 *.swp
+tts/

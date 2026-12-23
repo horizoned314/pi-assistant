@@ -365,7 +365,7 @@ class WakeWordTests(unittest.TestCase):
         started = threading.Event()
         release = threading.Event()
 
-        def slow_speak(text, stage, cfg):
+        def slow_speak(text, stage, cfg, skip=()):
             started.set()
             release.wait(5)
 
@@ -422,7 +422,7 @@ class WakeWordTests(unittest.TestCase):
             return False
 
         env = {"TTS_ENABLED": "1", "TTS_BACKEND": "edge", "NOTIFY_STATE_DIR": tempfile.mkdtemp()}
-        with mock.patch.object(voice_prompt.alarm, "speak", lambda *a: calls.append(a)):
+        with mock.patch.object(voice_prompt.alarm, "speak", lambda *a, **k: calls.append(a)):
             sp = voice_prompt.Speaker(env)
             sp.worker = types.SimpleNamespace(say=worker_say, proc=None)
             sp.say("halo")

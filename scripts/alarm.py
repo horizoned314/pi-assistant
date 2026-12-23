@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -78,16 +79,94 @@ def set_volume(level: int, env) -> int:
 
 
 EDGE_BIN = ROOT / ".venv-tts" / "bin" / "edge-tts"
+PIPER_BIN = ROOT / ".venv-tts" / "bin" / "piper"
+PIPER_MODEL = ROOT / "tts" / "id_ID-news_tts-medium.onnx"
 EDGE_RATE = {"due": "+10%", "escalate": "+20%"}
 TTS_CACHE_MAX = 40
 
+_EN_WORDS = {
+    "meeting", "deadline", "standup", "briefing", "update", "deploy", "backup", "server",
+    "status", "online", "offline", "snooze", "email", "sync", "download", "upload",
+    "laptop", "bluetooth", "warning", "error", "failed", "active", "check", "study",
+    "bridge", "prompt", "timer", "schedule", "review", "sprint", "release", "report",
+    "notes", "todo", "weekly", "daily", "monthly", "project", "issue", "pull", "push",
+    "commit", "branch", "merge", "build", "test", "bug", "fix", "cloud", "edge",
+    "voice", "health", "disk", "swap", "tailscale", "docker", "python", "linux",
+    "windows", "android", "google", "calendar", "sheets", "claude", "gemini",
+    "youtube", "zoom", "discord", "slack", "github", "whatsapp", "wifi", "router",
+    "reboot", "sleep", "lock", "mute", "focus", "short", "long", "break", "start",
+    "stop", "done", "cancel", "help", "next", "today", "tomorrow", "morning", "night",
+    "architecture", "backend", "frontend", "database", "api", "ssl", "tls", "ssh",
+    "mqtt", "restart", "under-voltage", "throttled", "service", "session", "ready",
+}
+_EN_MORPH_RE = re.compile(
+    r"\b[a-z]*(?:ck|oo|ee|sh|wh|ph|tion|sion|dge|tch|ght|[qx])[a-z]*\b", re.I
+)
+_PHONETIC_ID = {
+    "deadline": "dedlain", "meeting": "miting", "briefing": "brifing", "standup": "stendap",
+    "snooze": "snus", "update": "apdet", "deploy": "diploi", "backup": "bekap",
+    "server": "serfer", "online": "onlain", "offline": "oflain", "download": "daunlod",
+    "upload": "aplod", "laptop": "leptop", "bluetooth": "blutut", "warning": "worning",
+    "error": "eror", "failed": "feild", "active": "ektif", "timer": "taimer",
+    "schedule": "skejul", "google": "gugel", "youtube": "yutub", "whatsapp": "watsap",
+    "github": "githab", "cloud": "klaud", "voice": "fois", "email": "imel",
+    "sync": "singk", "review": "rifyu", "release": "rilis", "report": "riport",
+    "notes": "nouts", "todo": "tudu", "sleep": "slip", "mute": "myut",
+    "restart": "ristart", "reboot": "ribut", "check": "cek", "study": "stadi",
+    "bridge": "brij", "prompt": "prom", "docker": "doker", "build": "bild",
+    "push": "pus", "pull": "pul", "branch": "brenc", "merge": "merj",
+    "issue": "isyu", "bug": "bag", "fix": "fiks", "zoom": "zum", "claude": "klod",
+    "tailscale": "teilskel", "service": "serfis", "under-voltage": "ander foltej",
+}
+_PHONETIC_RE = re.compile(
+    r"\b(" + "|".join(re.escape(k) for k in sorted(_PHONETIC_ID, key=len, reverse=True)) + r")\b",
+    re.I,
+)
+
+
+def _has_english(text: str) -> bool:
+    tokens = {re.sub(r"[^a-z-]", "", w.lower()) for w in text.split()}
+    return bool((tokens & _EN_WORDS) or _EN_MORPH_RE.search(text))
+
+
+def pick_edge_voice(text: str, cfg: dict) -> str:
+    """Use bilingual neural voice when English words appear in Indonesian text."""
+    voice = str(cfg.get("edge_voice") or "id-ID-GadisNeural")
+    multi = str(cfg.get("edge_multilingual_voice") or "en-US-AvaMultilingualNeural")
+    if voice.startswith("id-ID-") and multi and _has_english(text):
+        return multi
+    return voice
+
+
+def _phonetic_id(text: str) -> str:
+    """Respell common English/tech terms for offline Indonesian TTS engines."""
+    return _PHONETIC_RE.sub(lambda m: _PHONETIC_ID[m.group(0).lower()], text)
+
+
+def _backends(env) -> list[str]:
+    """TTS order, e.g. "edge,piper,espeak". Default: cloud Edge, offline Piper, espeak-ng."""
+    raw = (env.get("TTS_BACKEND") or "").strip()
+    if raw:
+        order = [b.strip() for b in raw.split(",") if b.strip() in ("edge", "piper", "espeak")]
+    else:
+        order = [b for b, ok in (("edge", EDGE_BIN.exists()),
+                                 ("piper", PIPER_BIN.exists() and PIPER_MODEL.exists())) if ok]
+    return [b for b in order if b != "espeak"] + ["espeak"]  # espeak-ng: instant last resort
+
 
 def tts_config(env) -> dict:
-    backend = (env.get("TTS_BACKEND") or ("edge" if EDGE_BIN.exists() else "espeak")).strip()
+    backends = _backends(env)
     return {
-        "backend": backend,
+        "backend": backends[0],
+        "backends": backends,
+        "piper_bin": str(env.get("TTS_PIPER_BIN") or PIPER_BIN),
+        "piper_model": str(env.get("TTS_PIPER_MODEL") or PIPER_MODEL),
+        "piper_timeout": _env_float(env, "TTS_PIPER_TIMEOUT_SEC", 30.0, 5.0, 120.0),
         "edge_bin": str(env.get("TTS_EDGE_BIN") or EDGE_BIN),
         "edge_voice": (env.get("TTS_EDGE_VOICE") or "id-ID-GadisNeural").strip(),
+        "edge_multilingual_voice": (
+            env.get("TTS_EDGE_MULTILINGUAL_VOICE") or "en-US-AvaMultilingualNeural"
+        ).strip(),
         "cache_dir": str(Path(env.get("NOTIFY_STATE_DIR") or DEFAULT_STATE_DIR) / "tts"),
         "volume": get_volume(env),
         "card": (env.get("AUDIO_CARD") or "Headphones").strip(),
@@ -106,7 +185,8 @@ def _edge_wav(text: str, stage: str, cfg: dict) -> Path:
     cache = Path(cfg["cache_dir"])
     cache.mkdir(parents=True, exist_ok=True)
     rate = EDGE_RATE.get(stage, "+0%")
-    key = hashlib.sha1(f"{cfg['edge_voice']}|{rate}|{text}".encode()).hexdigest()[:20]
+    voice = pick_edge_voice(text, cfg)
+    key = hashlib.sha1(f"{voice}|{rate}|{text}".encode()).hexdigest()[:20]
     wav = cache / f"{key}.wav"
     if wav.exists():
         os.utime(wav)
@@ -114,7 +194,7 @@ def _edge_wav(text: str, stage: str, cfg: dict) -> Path:
     mp3 = cache / f".{key}.mp3"
     try:
         subprocess.run(
-            [cfg["edge_bin"], f"--voice={cfg['edge_voice']}", f"--rate={rate}",
+            [cfg["edge_bin"], f"--voice={voice}", f"--rate={rate}",
              f"--text={text}", f"--write-media={mp3}"],
             capture_output=True, timeout=40, check=True,
         )
@@ -132,7 +212,28 @@ def _edge_wav(text: str, stage: str, cfg: dict) -> Path:
     return wav
 
 
-def speak(text: str, stage: str, cfg: dict) -> None:
+def _piper_wav(text: str, cfg: dict) -> Path:
+    """Offline neural TTS, one process per request (no daemon), cached in tmpfs."""
+    spoken = _phonetic_id(text)
+    cache = Path(cfg["cache_dir"])
+    cache.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha1(f"piper|{cfg['piper_model']}|{spoken}".encode()).hexdigest()[:20]
+    wav = cache / f"{key}.wav"
+    if wav.exists():
+        os.utime(wav)
+        return wav
+    try:
+        subprocess.run([cfg["piper_bin"], "-m", cfg["piper_model"], "-f", f"{wav}.tmp"],
+                       input=spoken.encode(), capture_output=True,
+                       timeout=cfg["piper_timeout"], check=True)
+        os.replace(f"{wav}.tmp", wav)
+    finally:
+        Path(f"{wav}.tmp").unlink(missing_ok=True)
+    return wav
+
+
+def speak(text: str, stage: str, cfg: dict, skip: tuple[str, ...] = ()) -> None:
+    """Try each backend in cfg["backends"] (minus `skip`); espeak-ng raises if all fail."""
     loud = {"due": (10, 60, 2), "escalate": (20, 200, 3)}
     dspeed, damp, repeats = loud.get(stage, (0, 0, 1))
     speed = cfg["speed"] + dspeed
@@ -146,15 +247,18 @@ def speak(text: str, stage: str, cfg: dict) -> None:
             apply_volume(level, cfg)
         except Exception as exc:
             print(f"volume failed: {type(exc).__name__}", file=sys.stderr)
-    if cfg.get("backend") == "edge":
+    for backend in cfg.get("backends") or [cfg.get("backend", "espeak")]:
+        if backend in skip or backend == "espeak":
+            continue
         try:
-            wav = _edge_wav(text, stage, cfg)
+            wav = _edge_wav(text, stage, cfg) if backend == "edge" else _piper_wav(text, cfg)
             for _ in range(repeats):
                 subprocess.run(["aplay", "-q", str(wav)], capture_output=True,
                                timeout=timeout + 30, check=True)
             return
-        except Exception as exc:  # offline / API change: fall back to espeak-ng
-            print(f"cloud tts failed ({type(exc).__name__}), using espeak", file=sys.stderr)
+        except Exception as exc:  # offline / slow / API change: next backend
+            print(f"{backend} tts failed ({type(exc).__name__}), trying next", file=sys.stderr)
+    offline_text = _phonetic_id(text)
     for _ in range(repeats):
         subprocess.run(
             [
@@ -162,7 +266,7 @@ def speak(text: str, stage: str, cfg: dict) -> None:
                 "-v", cfg["voice"],
                 "-s", str(speed),
                 "-a", str(amplitude),
-                text,
+                offline_text,
             ],
             capture_output=True,
             text=True,

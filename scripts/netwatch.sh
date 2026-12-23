@@ -4,9 +4,9 @@
 # restart NetworkManager -> reboot after ~20 min down (only if up > 30 min: no boot loop).
 # Events go to var/netwatch.log (written only on failure/recovery; journald is volatile).
 set -u
-STATE=/run/edge-assistant/netwatch.state
-LOG=/home/pi/edge-assistant-rpi/var/netwatch.log
-mkdir -p /run/edge-assistant
+STATE="${NETWATCH_STATE:-/run/edge-assistant/netwatch.state}"   # env overrides: tests only
+LOG="${NETWATCH_LOG:-/home/pi/edge-assistant-rpi/var/netwatch.log}"
+mkdir -p "$(dirname "$STATE")"
 
 log() {
   printf '%s %s (throttled=%s wlan0=%s)\n' "$(date -Iseconds)" "$1" \
@@ -16,7 +16,7 @@ log() {
   chown pi:pi "$LOG" 2>/dev/null || true
 }
 
-read -r FAILS FIRST < "$STATE" 2>/dev/null || { FAILS=0; FIRST=0; }
+{ read -r FAILS FIRST < "$STATE"; } 2>/dev/null || { FAILS=0; FIRST=0; }
 GW="$(ip route show default 2>/dev/null | awk '/default/ {print $3; exit}')"
 if [ -n "$GW" ] && ping -c 2 -W 3 "$GW" >/dev/null 2>&1; then
   [ "$FAILS" -gt 0 ] && log "recovered after $(( $(date +%s) - FIRST ))s, $FAILS failed checks"
@@ -27,7 +27,7 @@ fi
 FAILS=$((FAILS + 1))
 [ "$FIRST" -eq 0 ] && FIRST="$(date +%s)"
 echo "$FAILS $FIRST" > "$STATE"
-UPTIME="$(cut -d. -f1 /proc/uptime)"
+UPTIME="${NETWATCH_UPTIME:-$(cut -d. -f1 /proc/uptime)}"
 case "$FAILS" in
   1) log "gateway unreachable (gw=${GW:-none}): reconnect wlan0"; nmcli device connect wlan0 >/dev/null 2>&1 ;;
   2) log "still down: cycle WiFi radio"; nmcli radio wifi off; sleep 3; nmcli radio wifi on ;;
