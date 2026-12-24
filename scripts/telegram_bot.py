@@ -26,6 +26,25 @@ class TelegramError(RuntimeError):
     pass
 
 
+def _split_message(text: str, parse_mode: str | None = None, limit: int = 3900) -> list[str]:
+    if len(text) <= limit:
+        return [text]
+    if parse_mode:
+        sep = "\n\n━━━━━━━━━━━━━━\n\n"
+        out, cur = [], ""
+        for part in text.split(sep):
+            cand = f"{cur}{sep}{part}" if cur else part
+            if cur and len(cand) > limit:
+                out.append(cur)
+                cur = part
+            else:
+                cur = cand
+        if cur:
+            out.append(cur)
+        return out
+    return [text[i:i + limit] for i in range(0, len(text), limit)]
+
+
 class TelegramAPI:
     def __init__(self, token: str, timeout: float = 35.0):
         self._token = token
@@ -48,10 +67,13 @@ class TelegramAPI:
             raise TelegramError(f"{method} not ok")
         return payload.get("result")
 
-    def send_message(self, chat_id: str, text: str, reply_markup: dict | None = None) -> None:
+    def send_message(self, chat_id: str, text: str, reply_markup: dict | None = None,
+                     parse_mode: str | None = None) -> None:
         params = {"chat_id": chat_id, "text": text[:3900], "disable_web_page_preview": "true"}
         if reply_markup:
             params["reply_markup"] = json.dumps(reply_markup)
+        if parse_mode:
+            params["parse_mode"] = parse_mode
         self.call("sendMessage", params)
 
     def download_file(self, file_path: str, dest: Path, max_bytes: int = MAX_VOICE_BYTES) -> None:
@@ -226,19 +248,27 @@ class TelegramBot:
             print(f"telegram command failed: {type(exc).__name__}", file=sys.stderr)
             reply = "Maaf: gagal memproses perintah."
         full = prefix + reply
-        self._safe_send(full, getattr(reply, "buttons", None))
+        self._safe_send(full, getattr(reply, "buttons", None), getattr(reply, "parse_mode", None))
         return full
 
-    def _safe_send(self, text: str, markup: dict | None = None) -> None:
+    def _safe_send(self, text: str, markup: dict | None = None,
+                   parse_mode: str | None = None) -> None:
         if markup is None:
             markup = getattr(text, "buttons", None)
-        for i in range(0, max(len(text), 1), 3900):  # long study prompts span messages
-            last = i + 3900 >= len(text)
+        if parse_mode is None:
+            parse_mode = getattr(text, "parse_mode", None)
+        chunks = _split_message(str(text), parse_mode)
+        for i, chunk in enumerate(chunks):
+            last = i == len(chunks) - 1
             try:
-                if markup and last:
-                    self.api.send_message(self.chat_id, str(text)[i:i + 3900], markup)
+                if parse_mode:
+                    self.api.send_message(self.chat_id, chunk,
+                                          markup if (markup and last) else None,
+                                          parse_mode=parse_mode)
+                elif markup and last:
+                    self.api.send_message(self.chat_id, chunk, markup)
                 else:
-                    self.api.send_message(self.chat_id, str(text)[i:i + 3900])
+                    self.api.send_message(self.chat_id, chunk)
             except Exception as exc:
                 print(f"telegram send failed: {type(exc).__name__}", file=sys.stderr)
 

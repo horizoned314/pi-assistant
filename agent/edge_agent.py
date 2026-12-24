@@ -34,7 +34,7 @@ WIN_NOTIFY = (
     "Add-Type -AssemblyName System.Windows.Forms;"
     "$n=New-Object System.Windows.Forms.NotifyIcon;"
     "$n.Icon=[System.Drawing.SystemIcons]::Information;$n.Visible=$true;"
-    "$n.ShowBalloonTip(10000,'Edge Assistant',$env:EDGE_TEXT,'Info');"
+    "$n.ShowBalloonTip(10000,'Pi Assistant',$env:EDGE_TEXT,'Info');"
     "Start-Sleep -Seconds 10;$n.Dispose()"
 )
 
@@ -82,7 +82,7 @@ def do_action(action: str, args: dict, cfg: dict) -> str:
             _run(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", WIN_NOTIFY],
                  {"EDGE_TEXT": text}, background=True)
         else:
-            _run(["notify-send", "--", "Edge Assistant", text])
+            _run(["notify-send", "--", "Pi Assistant", text])
         return "terkirim"
     if action == "lock":
         _run(["rundll32.exe", "user32.dll,LockWorkStation"] if IS_WIN

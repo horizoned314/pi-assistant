@@ -172,7 +172,7 @@ class AgentTests(unittest.TestCase):
             ["loginctl", "lock-session"],
             ["pactl", "set-sink-volume", "@DEFAULT_SINK@", "30%"],
             ["xdg-open", "https://www.youtube.com"],
-            ["notify-send", "--", "Edge Assistant", "-x hi"],
+            ["notify-send", "--", "Pi Assistant", "-x hi"],
         ])
         self.assertIsNone(edge_agent.handle(b"not json", self.CFG))
 

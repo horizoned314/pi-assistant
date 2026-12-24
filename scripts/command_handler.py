@@ -394,11 +394,13 @@ class Reply(str):
     """Bot reply text that may carry an inline keyboard (reply_markup)."""
 
     buttons: dict | None = None
+    parse_mode: str | None = None
 
 
-def _reply(text: str, markup: dict | None) -> Reply:
+def _reply(text: str, markup: dict | None, parse_mode: str | None = None) -> Reply:
     out = Reply(text)
     out.buttons = markup
+    out.parse_mode = parse_mode
     return out
 
 
@@ -685,7 +687,7 @@ def _dispatch(intent: dict, env, now: datetime, tz, calendar_path) -> str:
     action = intent.get("action")
     try:
         if action == "help":
-            return cp.help_text()
+            return _reply(cp.help_text(), None, parse_mode="HTML")
         if action == "add":
             return _add(intent, env, tz, calendar_path)
         if action == "add_alarm":

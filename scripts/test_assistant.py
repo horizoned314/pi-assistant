@@ -270,7 +270,7 @@ class StoreAndHandlerTests(unittest.TestCase):
         self.assertIn("Maaf:", command_handler.handle_text(
             "ngawur", now=NOW, env=ENV, calendar_path=self.cal
         ))
-        self.assertIn("contoh perintah", command_handler.handle_text(
+        self.assertIn("Contoh Perintah", command_handler.handle_text(
             "bantuan", now=NOW, env=ENV, calendar_path=self.cal
         ))
 

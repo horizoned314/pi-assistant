@@ -212,12 +212,14 @@ class VolumeTests(TmpCase):
 class HelpTests(TmpCase):
     def test_every_help_example_parses(self):
         import re as _re
+        import html as _html
         import command_parser as cp
 
         for line in cp.help_text().splitlines():
             if not line.strip().startswith("•"):
                 continue
-            for example in line.strip(" •").split("  ·  "):
+            plain = _html.unescape(_re.sub(r"</?code>", "", line))
+            for example in plain.strip(" •").split("  ·  "):
                 example = _re.sub(r"\s+\(.*\)$", "", example).strip()
                 example = example.replace("<judul atau #id>", "rapat").replace("#id", "#abc123")
                 example = example.replace("<kota>  atau kirim Location", "karawang")
@@ -385,7 +387,7 @@ class LlmTests(TmpCase):
 
     def test_typed_commands_skip_llm(self):
         with mock.patch.object(self.llm, "translate", side_effect=AssertionError("no llm")):
-            self.assertIn("contoh perintah", self.ask("bantuan"))
+            self.assertIn("Contoh Perintah", self.ask("bantuan"))
 
 
 class CloudTtsTests(TmpCase):

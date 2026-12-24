@@ -79,7 +79,7 @@ def export_markdown(env=None) -> Path:
     path = edge_db.db_path(env).parent / "notes.md"
     with edge_db.connect(env) as conn:
         rows = conn.execute("SELECT * FROM notes ORDER BY kind DESC, done, created").fetchall()
-    lines = ["# Catatan Edge Assistant", ""]
+    lines = ["# Catatan Pi Assistant", ""]
     for r in rows:
         mark = f"[{'x' if r['done'] else ' '}] " if r["kind"] == "todo" else ""
         lines.append(f"- {mark}{r['text']} (#{r['id']}, {r['created'][:10]})")

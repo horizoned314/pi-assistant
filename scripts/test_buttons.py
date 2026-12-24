@@ -104,6 +104,18 @@ class CallbackTests(unittest.TestCase):
             kb = self.api.send_message.call_args.args[2]["inline_keyboard"][0]
             self.assertEqual([b["text"] for b in kb], ["🔄 Cek Ulang"])
 
+    def test_help_html_parse_mode(self):
+        import re
+        self.bot.handle_message({"chat": {"id": int(CHAT)}, "text": "bantuan"})
+        call = self.api.send_message.call_args
+        self.assertEqual(call.kwargs.get("parse_mode"), "HTML")
+        html_text = call.args[1]
+        self.assertIn("<b>Pi Assistant</b>", html_text)
+        self.assertLessEqual(len(html_text), 4096)
+        stripped = re.sub(r"</?(?:b|code)>", "", html_text)
+        self.assertNotIn("<", stripped)
+        self.assertNotIn(">", stripped)
+
 
 if __name__ == "__main__":
     unittest.main()
