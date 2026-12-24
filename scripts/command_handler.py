@@ -160,10 +160,26 @@ def _wake_ack(env, calendar_path) -> str:
     return head + "\n\n" + briefing.build_briefing(env, calendar_path)
 
 
-def _volume(intent: dict, env) -> str:
+def _make_buttons(env, rows, ttl: int = 3600, now=None) -> dict | None:
+    try:
+        import buttons
+
+        return buttons.make(env, rows, ttl=ttl, now_ts=now.timestamp() if now else None)
+    except Exception as exc:
+        print(f"buttons failed: {type(exc).__name__}", file=sys.stderr)
+        return None
+
+
+def _vol_buttons(env, now=None) -> dict | None:
+    return _make_buttons(env, [[("🔉 -10", "vol_step", {"step": -10}),
+                                ("🔊 +10", "vol_step", {"step": 10})]], ttl=3600, now=now)
+
+
+def _volume(intent: dict, env, now=None) -> str:
     current = alarm.get_volume(env)
     if intent.get("level") is None and intent.get("step") is None:
-        return f"Volume speaker Pi: {current if current is not None else 'default'}%."
+        return _reply(f"Volume speaker Pi: {current if current is not None else 'default'}%.",
+                      _vol_buttons(env, now))
     base = 70 if current is None else current
     level = intent["level"] if intent.get("level") is not None else base + intent["step"]
     try:
@@ -176,10 +192,12 @@ def _volume(intent: dict, env) -> str:
             alarm.speak(f"Volume {level} persen", "lead", cfg)
         except Exception as exc:
             print(f"volume tts failed: {type(exc).__name__}", file=sys.stderr)
-    return f"OK volume speaker Pi {level}% (alarm bangun tetap 100%)."
+    return _reply(f"OK volume speaker Pi {level}% (alarm bangun tetap 100%).",
+                  _vol_buttons(env, now))
 
 
-def _pi_health(env) -> str:
+def _pi_health(env, now=None) -> str:
+    import buttons
     import healthcheck
 
     alerts, m = healthcheck.run_checks(env=env)
@@ -190,9 +208,9 @@ def _pi_health(env) -> str:
     if "throttled" in m:
         parts.append(f"Daya {m['throttled']}")
     head = "Status Pi: " + ("SEHAT" if not alerts else f"{len(alerts)} MASALAH") + f" ({', '.join(parts)})"
-    if not alerts:
-        return head
-    return head + "\n" + "\n".join(f"- [{a['severity']}] {a['component']}: {a['message']}" for a in alerts)
+    text = head if not alerts else head + "\n" + "\n".join(
+        f"- [{a['severity']}] {a['component']}: {a['message']}" for a in alerts)
+    return _reply(text, _make_buttons(env, [[("🔄 Cek Ulang", "pi_health", {})]], ttl=3600, now=now))
 
 
 def _location(intent: dict, env, calendar_path) -> str:
@@ -527,6 +545,7 @@ def _study(intent: dict, env, now) -> str:
 
 
 def _watch(intent: dict, env, now) -> str:
+    import buttons
     import watch
 
     if intent["action"] == "watch_list":
@@ -543,9 +562,12 @@ def _watch(intent: dict, env, now) -> str:
                                                     target["id"]: state})
     status = f"HTTP {res['code']}, {res['ms']} ms" if res["code"] else f"gagal ({res['error']})"
     tls = f", TLS {res['cert_days']:.0f} hari" if res["cert_days"] is not None else ""
-    return (f"✅ Pantau #{target['id']} {watch.label(target['url'])}\nSekarang: {status}{tls}\n"
+    text = (f"✅ Pantau #{target['id']} {watch.label(target['url'])}\nSekarang: {status}{tls}\n"
             "Dicek tiap 10 menit; alert saat down/pulih, TLS < 14 hari"
             + (", atau konten berubah." if target["diff"] else "."))
+    markup = buttons.make(env, [[("🗑 Hapus Pantau", "watch_delete", {"id": target["id"]})]],
+                          ttl=24 * 3600, now_ts=now.timestamp())
+    return _reply(text, markup)
 
 
 def _study_open(args: dict, env, now, tz, cal) -> str:
@@ -555,12 +577,43 @@ def _study_open(args: dict, env, now, tz, cal) -> str:
                                 {"target": args.get("target"), "text": args.get("text")}, env, wait=10)
 
 
+def _bt_reply(op: str, env, now) -> Reply:
+    import bt_speaker
+    import buttons
+
+    markup = buttons.make(
+        env, [[("🔵 BT On", "bt_op", {"op": "on"}), ("⚫ BT Off", "bt_op", {"op": "off"}),
+               ("🔗 Pair", "bt_op", {"op": "pair"})]],
+        ttl=3600, now_ts=now.timestamp(),
+    )
+    return _reply(bt_speaker.command(op), markup)
+
+
+def _briefing_reply(day: int, env, now, cal) -> Reply:
+    import briefing
+    import buttons
+
+    other = 0 if day else 1
+    label = "☀️ Hari Ini" if other == 0 else "🌤 Besok"
+    markup = buttons.make(
+        env, [[("▶ Mulai Pomodoro", "pomo_start", {}), (label, "briefing_day", {"day": other})]],
+        ttl=4 * 3600, now_ts=now.timestamp(),
+    )
+    return _reply(briefing.build_briefing(env, cal, now, day=day), markup)
+
+
 BUTTON_ACTIONS: dict = {
     "study_open": _study_open,
     "study_here": lambda a, env, now, tz, cal: str(a.get("text") or ""),
     "note_done": lambda a, env, now, tz, cal: _capture({"action": "note_done", "id": a["id"]}, env, now),
     "note_delete": lambda a, env, now, tz, cal: _capture({"action": "note_delete", "id": a["id"]}, env, now),
     "tx_delete": lambda a, env, now, tz, cal: _capture({"action": "tx_delete", "id": a["id"]}, env, now),
+    "watch_delete": lambda a, env, now, tz, cal: _watch({"action": "watch_delete", "id": a["id"]}, env, now),
+    "vol_step": lambda a, env, now, tz, cal: _volume({"step": int(a.get("step", 10))}, env, now),
+    "pi_health": lambda a, env, now, tz, cal: _pi_health(env, now),
+    "bt_op": lambda a, env, now, tz, cal: _bt_reply(str(a.get("op", "status")), env, now),
+    "pomo_start": lambda a, env, now, tz, cal: _pomodoro({"op": "start", "focus": 25, "short": 5, "long": 15}, env),
+    "briefing_day": lambda a, env, now, tz, cal: _briefing_reply(int(a.get("day", 0)), env, now, cal),
 }
 
 
@@ -654,19 +707,15 @@ def _dispatch(intent: dict, env, now: datetime, tz, calendar_path) -> str:
                                          day=intent["day"]) or \
                 "Lokasi cuaca belum diset. Ketik: lokasi karawang."
         if action == "briefing":
-            import briefing
-
-            return briefing.build_briefing(env, calendar_path, now, day=intent.get("day", 0))
+            return _briefing_reply(intent.get("day", 0), env, now, calendar_path)
         if action == "pi_health":
-            return _pi_health(env)
+            return _pi_health(env, now)
         if action == "pomodoro":
             return _pomodoro(intent, env)
         if action == "bluetooth":
-            import bt_speaker
-
-            return bt_speaker.command(intent["op"])
+            return _bt_reply(intent["op"], env, now)
         if action == "volume":
-            return _volume(intent, env)
+            return _volume(intent, env, now)
         if action == "location":
             return _location(intent, env, calendar_path)
         if action in ("device", "devices"):

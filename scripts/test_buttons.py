@@ -91,6 +91,19 @@ class CallbackTests(unittest.TestCase):
         self.bot.handle_message({"chat": {"id": int(CHAT)}, "text": "pomodoro"})
         self.assertIn("inline_keyboard", self.api.send_message.call_args.args[2])
 
+    def test_feature_buttons(self):
+        with mock.patch("bt_speaker.command", return_value="Bluetooth: off"):
+            self.bot.handle_message({"chat": {"id": int(CHAT)}, "text": "bluetooth"})
+            kb = self.api.send_message.call_args.args[2]["inline_keyboard"][0]
+            self.assertEqual([b["text"] for b in kb], ["🔵 BT On", "⚫ BT Off", "🔗 Pair"])
+        self.bot.handle_message({"chat": {"id": int(CHAT)}, "text": "volume"})
+        kb = self.api.send_message.call_args.args[2]["inline_keyboard"][0]
+        self.assertEqual([b["text"] for b in kb], ["🔉 -10", "🔊 +10"])
+        with mock.patch("healthcheck.run_checks", return_value=([], {"disk_pct": 10, "ram_pct": 20, "swap_pct": 0})):
+            self.bot.handle_message({"chat": {"id": int(CHAT)}, "text": "status pi"})
+            kb = self.api.send_message.call_args.args[2]["inline_keyboard"][0]
+            self.assertEqual([b["text"] for b in kb], ["🔄 Cek Ulang"])
+
 
 if __name__ == "__main__":
     unittest.main()

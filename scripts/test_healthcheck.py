@@ -271,12 +271,12 @@ class PowerTests(unittest.TestCase):
 
     def test_pi_health_command(self):
         import command_handler
-        with mock.patch.object(
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
             healthcheck, "run_checks",
             return_value=([{"severity": "crit", "component": "systemd", "message": "edge-voice.service failed"}],
                           {"disk_pct": 14.0, "ram_pct": 25.0, "swap_pct": 0.0, "throttled": "0x0"}),
         ):
-            out = command_handler.handle_text("status pi", env={})
+            out = command_handler.handle_text("status pi", env={"NOTIFY_STATE_DIR": tmp})
         self.assertIn("1 MASALAH", out)
         self.assertIn("edge-voice.service failed", out)
 
