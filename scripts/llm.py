@@ -33,7 +33,12 @@ DAFTAR:
 - daftar jadwal | daftar jadwal hari ini | daftar jadwal besok | daftar jadwal semua
 - daftar alarm | daftar perangkat
 - hapus jadwal <judul> | hapus deadline <judul> | hapus alarm <id>
-- briefing | briefing besok | lokasi <kota> | bangun | cuaca | cuaca besok
+- lokasi <kota> | bangun | cuaca | cuaca besok
+- status pi        (kesehatan Raspberry Pi ini; BUKAN perintah perangkat "pi status")
+- saham | saham audio | saham <TICKER> | saham update   (berita saham hari ini; JANGAN jawab sendiri)
+- watchlist | watchlist add <TICKER> | watchlist del <TICKER>
+- mode bacakan on | mode bacakan off | mode bacakan   (jawaban Telegram juga dibacakan di speaker Pi)
+- brief | brief audio | brief besok      (ringkasan pagi: jadwal, cuaca, Pi, saham)
 - pomodoro | pomodoro <fokus> <istirahat> <panjang> | stop pomodoro | status pomodoro
 - volume <0-100> | volume naik | volume turun        (speaker Pi)
 - bluetooth on | bluetooth off | bluetooth pair
@@ -81,10 +86,10 @@ def _now_text(now: datetime) -> str:
     return f"{DAYS[now.weekday()]}, {now:%d-%m-%Y %H:%M}"
 
 
-def _post(model: str, messages: list, key: str, timeout: float) -> dict:
+def _post(model: str, messages: list, key: str, timeout: float, max_tokens: int = 600) -> dict:
     body = json.dumps({
         "model": model, "messages": messages, "temperature": 0,
-        "response_format": {"type": "json_object"}, "max_completion_tokens": 600,
+        "response_format": {"type": "json_object"}, "max_completion_tokens": max_tokens,
         "reasoning_effort": "low",
     }).encode()
     req = urllib.request.Request(API_URL, data=body, method="POST", headers={

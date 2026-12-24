@@ -494,8 +494,8 @@ class BriefingTests(TmpCase):
         import command_parser as cp
 
         for text in ("briefing besok", "berikan briefing untuk besok", "ringkasan besok"):
-            self.assertEqual(cp.parse_command(text, now=NOW, env=self.env), {"action": "briefing", "day": 1}, text)
-        self.assertEqual(cp.parse_command("briefing", now=NOW, env=self.env), {"action": "briefing", "day": 0})
+            self.assertEqual(cp.parse_command(text, now=NOW, env=self.env), {"action": "briefing", "day": 1, "audio": False}, text)
+        self.assertEqual(cp.parse_command("briefing", now=NOW, env=self.env), {"action": "briefing", "day": 0, "audio": False})
 
         def ev(uid, title, start, kind="event"):
             return {"uid": uid, "title": title, "kind": kind, "start": start.isoformat(),

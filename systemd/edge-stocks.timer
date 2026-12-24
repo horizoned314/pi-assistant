@@ -1,0 +1,11 @@
+[Unit]
+Description=Edge Assistant - stock brief on weekdays 08:15 and 16:30 WIB
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08:15:00 Asia/Jakarta
+OnCalendar=Mon..Fri *-*-* 16:30:00 Asia/Jakarta
+AccuracySec=1min
+Unit=edge-stocks.service
+
+[Install]
+WantedBy=timers.target

@@ -248,6 +248,21 @@ bluetooth         -> status + daftar ter-pair
 ```
 Musik ikut mixer `volume` Pi (dan volume HP). Cek: `bluetoothctl show`, `journalctl -u bluealsa-aplay -f`.
 
+## 10d. Spotify Connect (HP -> Pi Assistant -> speaker 3.5mm)
+
+```bash
+bash scripts/setup_spotify.sh       # sekali: raspotify (librespot), nama "Pi Assistant", ufw 4070/tcp LAN
+```
+HP di WiFi yang sama -> Spotify -> ikon perangkat -> **Pi Assistant** (akun Premium). Setelah sekali
+terhubung, kredensial tersimpan dan Pi juga muncul di daftar perangkat dari luar rumah. Volume Spotify =
+softvol (tidak mengubah mixer; alarm tetap 100%); TTS/alarm tercampur di atas musik (ALSA dmix).
+Cek: `systemctl status raspotify`, `journalctl -u raspotify -f`,
+`curl -s http://pi3b-edge.local:4070/?action=getInfo`.
+
+Masalah dikenal (2026-12-24): bisa connect tapi semua lagu di-skip, log `error audio key 0 1` /
+`Unable to load key` = Spotify menolak kunci audio untuk librespot pada sebagian akun (librespot
+#1649, belum ada fix; PR #1763 retry key). Bukan konfigurasi Pi. Alternatif: `bluetooth on` (HP -> Pi A2DP).
+
 ## 11. Pomodoro
 
 ```text

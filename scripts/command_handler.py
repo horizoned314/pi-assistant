@@ -200,8 +200,12 @@ def _pi_health(env, now=None) -> str:
     import buttons
     import healthcheck
 
-    alerts, m = healthcheck.run_checks(env=env)
-    parts = [f"Disk {m.get('disk_pct', '?')}%", f"RAM {m.get('ram_pct', '?')}%",
+    retry = _make_buttons(env, [[("🔄 Cek Ulang", "pi_health", {})]], ttl=3600, now=now)
+    try:
+        alerts, m = healthcheck.run_checks(env=env)
+    except Exception as exc:
+        return _reply(f"Status Pi: GAGAL dicek ({type(exc).__name__}). Coba lagi.", retry)
+    parts =[f"Disk {m.get('disk_pct', '?')}%", f"RAM {m.get('ram_pct', '?')}%",
              f"Swap {m.get('swap_pct', '?')}%"]
     if "tailscale_state" in m:
         parts.append(f"Tailscale {m['tailscale_state']}")
@@ -210,7 +214,7 @@ def _pi_health(env, now=None) -> str:
     head = "Status Pi: " + ("SEHAT" if not alerts else f"{len(alerts)} MASALAH") + f" ({', '.join(parts)})"
     text = head if not alerts else head + "\n" + "\n".join(
         f"- [{a['severity']}] {a['component']}: {a['message']}" for a in alerts)
-    return _reply(text, _make_buttons(env, [[("🔄 Cek Ulang", "pi_health", {})]], ttl=3600, now=now))
+    return _reply(text, retry)
 
 
 def _location(intent: dict, env, calendar_path) -> str:
@@ -395,13 +399,97 @@ class Reply(str):
 
     buttons: dict | None = None
     parse_mode: str | None = None
+    speech: str | None = None  # short spoken version (voice daemon / "audio")
 
 
-def _reply(text: str, markup: dict | None, parse_mode: str | None = None) -> Reply:
+def _reply(text: str, markup: dict | None, parse_mode: str | None = None,
+           speech: str | None = None) -> Reply:
     out = Reply(text)
     out.buttons = markup
     out.parse_mode = parse_mode
+    out.speech = speech
     return out
+
+
+_LOCAL = threading.local()  # speak_audio of the current handle_text call
+_SPEAK_LOCK = threading.Lock()
+_SPEAK_THREADS: list[threading.Thread] = []
+
+
+def _speak_async(text: str, env) -> bool:
+    """'... audio' from Telegram: read it on the Pi speaker without blocking the bot.
+    The voice daemon passes speak_audio=False: it speaks `Reply.speech` itself."""
+    if not getattr(_LOCAL, "speak_audio", True) or not text:
+        return False
+
+    def run() -> None:
+        with _SPEAK_LOCK:  # one voice at a time
+            cfg = alarm.tts_config(env)
+            if not cfg["enabled"]:
+                return
+            try:
+                alarm.speak(text, "lead", cfg)
+            except Exception as exc:
+                print(f"audio tts failed: {type(exc).__name__}", file=sys.stderr)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    _SPEAK_THREADS.append(thread)
+    _LOCAL.spoke = True
+    return True
+
+
+# Replies worth hearing (info, not acks/device ops): get a 🔊 button; read-aloud mode speaks them.
+SPEAKABLE = {"briefing", "stocks", "weather", "list", "pi_health", "tx_balance", "tx_summary",
+             "tx_recent", "note_list", "note_search", "watchlist", "watch_list"}
+
+
+def _read_mode_path(env, calendar_path=None) -> Path:
+    cal = calendar_path or env.get("CALENDAR_PATH")
+    return calendar_store.resolve_paths(cal)[0].parent / "read_aloud.json"
+
+
+def read_mode(env, calendar_path=None) -> bool:
+    try:
+        return bool(json.loads(_read_mode_path(env, calendar_path).read_text(encoding="utf-8"))["on"])
+    except Exception:
+        return False
+
+
+def _set_read_mode(on: bool | None, env, calendar_path) -> str:
+    if on is not None:
+        from sync_ics import atomic_write_json
+
+        atomic_write_json(_read_mode_path(env, calendar_path), {"on": on})
+    state = read_mode(env, calendar_path)
+    return ("🔊 Mode bacakan AKTIF: jawaban info dari Telegram juga dibacakan di speaker Pi."
+            if state else "🔇 Mode bacakan MATI. Tekan 🔊 Bacakan atau ketik 'mode bacakan on'.")
+
+
+def _read_aloud(out, env, now, calendar_path) -> Reply | str:
+    """Add a 🔊 Bacakan button and, in read-aloud mode, speak it (Telegram only)."""
+    text = str(out)
+    if not text.strip() or text.startswith("Maaf"):
+        return out
+    import briefing
+
+    spoken = getattr(out, "speech", None) or briefing.speech_text(text, limit=600)
+    markup = getattr(out, "buttons", None)
+    rows = list(markup["inline_keyboard"]) if markup else []
+    if not any(b.get("text") == "🔊 Bacakan" for row in rows for b in row):
+        extra = _make_buttons(env, [[("🔊 Bacakan", "speak_text", {"text": spoken})]],
+                              ttl=4 * 3600, now=now)
+        if extra:
+            markup = {"inline_keyboard": rows + extra["inline_keyboard"]}
+    if (read_mode(env, calendar_path) and not getattr(_LOCAL, "spoke", False)
+            and _speak_async(spoken, env)):
+        text += "\n\n🔊 Dibacakan di speaker Pi."
+    return _reply(text, markup, getattr(out, "parse_mode", None), getattr(out, "speech", None))
+
+
+def wait_speech(timeout: float = 30.0) -> None:
+    while _SPEAK_THREADS:
+        _SPEAK_THREADS.pop().join(timeout)
 
 
 def _risky(intent: dict) -> bool:
@@ -448,6 +536,7 @@ def _pending_reply(text: str, env, now, tz, calendar_path) -> str | None:
 def handle_button(entry: dict, env=None, calendar_path=None, now: datetime | None = None) -> str:
     """Run the action stored behind a pressed inline button (already consumed)."""
     env = os.environ if env is None else env
+    _LOCAL.speak_audio = True  # buttons come from Telegram only
     tz = cp._env_tz(env)
     now = (now or datetime.now(tz)).astimezone(tz)
     action, args = entry.get("action"), entry.get("args") or {}
@@ -591,17 +680,54 @@ def _bt_reply(op: str, env, now) -> Reply:
     return _reply(bt_speaker.command(op), markup)
 
 
-def _briefing_reply(day: int, env, now, cal) -> Reply:
+def _briefing_reply(day: int, env, now, cal, audio: bool = False) -> Reply:
+    """Brief composer (manual): schedule, weather, Pi, stocks; `audio` reads it on the Pi."""
     import briefing
     import buttons
 
     other = 0 if day else 1
     label = "☀️ Hari Ini" if other == 0 else "🌤 Besok"
     markup = buttons.make(
-        env, [[("▶ Mulai Pomodoro", "pomo_start", {}), (label, "briefing_day", {"day": other})]],
+        env, [[("▶ Mulai Pomodoro", "pomo_start", {}), (label, "briefing_day", {"day": other})],
+              [("🔊 Bacakan", "brief_speak", {"day": day})]],
         ttl=4 * 3600, now_ts=now.timestamp(),
     )
-    return _reply(briefing.build_briefing(env, cal, now, day=day), markup)
+    text = briefing.build_briefing(env, cal, now, day=day, stocks="build")
+    spoken = briefing.speech_text(text)
+    if audio and _speak_async(spoken, env):
+        text += "\n\n🔊 Dibacakan di speaker Pi."
+    return _reply(text, markup, speech=spoken)
+
+
+def _stocks(intent: dict, env, now) -> Reply | str:
+    import buttons
+    import stocks
+
+    ticker = intent.get("ticker")
+    try:
+        brief = stocks.get(env, now, ticker=ticker, force=bool(intent.get("force")))
+    except stocks.StockError as exc:
+        brief = stocks.get(env, now, ticker=ticker, cache_only=True)
+        if brief is None:
+            return f"Gagal mengambil berita saham ({exc})."
+    text, spoken = stocks.render(brief, ticker), stocks.speech(brief, ticker)
+    if intent.get("audio") and _speak_async(spoken, env):
+        text += "\n🔊 Dibacakan di speaker Pi."
+    args = {"ticker": ticker}
+    markup = buttons.make(env, [[("🔊 Bacakan", "stocks_speak", args),
+                                 ("🔄 Update", "stocks_update", args)]],
+                          ttl=12 * 3600, now_ts=now.timestamp())
+    return _reply(text, markup, speech=spoken)
+
+
+def _watchlist(intent: dict, env) -> str:
+    import stocks
+
+    if intent["op"] == "add":
+        return stocks.watch_add(intent["tickers"], env)
+    if intent["op"] == "del":
+        return stocks.watch_del(intent["tickers"], env)
+    return stocks.watch_text(env)
 
 
 BUTTON_ACTIONS: dict = {
@@ -616,6 +742,15 @@ BUTTON_ACTIONS: dict = {
     "bt_op": lambda a, env, now, tz, cal: _bt_reply(str(a.get("op", "status")), env, now),
     "pomo_start": lambda a, env, now, tz, cal: _pomodoro({"op": "start", "focus": 25, "short": 5, "long": 15}, env),
     "briefing_day": lambda a, env, now, tz, cal: _briefing_reply(int(a.get("day", 0)), env, now, cal),
+    "brief_speak": lambda a, env, now, tz, cal: _briefing_reply(int(a.get("day", 0)), env, now, cal,
+                                                                audio=True),
+    "stocks_speak": lambda a, env, now, tz, cal: _stocks({"ticker": a.get("ticker"), "audio": True},
+                                                         env, now),
+    "speak_text": lambda a, env, now, tz, cal: (
+        "🔊 Dibacakan di speaker Pi." if _speak_async(str(a.get("text") or ""), env)
+        else "Tidak ada yang bisa dibacakan."),
+    "stocks_update": lambda a, env, now, tz, cal: _stocks({"ticker": a.get("ticker"), "force": True},
+                                                          env, now),
 }
 
 
@@ -639,7 +774,7 @@ def _via_llm(text: str, env, now, tz, calendar_path, history=None) -> str | None
         return None
     commands = result["commands"]
     if not commands:
-        return f"🤖 {result['reply']}" if result["reply"] else None
+        return _read_aloud(f"🤖 {result['reply']}", env, now, calendar_path) if result["reply"] else None
     intents = []
     for command in commands:
         try:
@@ -648,6 +783,10 @@ def _via_llm(text: str, env, now, tz, calendar_path, history=None) -> str | None
             return f"🤖 Saya pahami: {command}\nTapi belum bisa dijalankan: {exc}"
     if any(_risky(i) for i in intents):
         return _confirm(commands, env, now)
+    if len(intents) == 1:  # keep buttons / spoken version of a single command
+        out = _dispatch(intents[0], env, now, tz, calendar_path)
+        return _reply(f"🤖 {commands[0]}\n{out}", getattr(out, "buttons", None),
+                      getattr(out, "parse_mode", None), getattr(out, "speech", None))
     return "\n\n".join(
         f"🤖 {c}\n{_dispatch(i, env, now, tz, calendar_path)}" for c, i in zip(commands, intents))
 
@@ -659,8 +798,12 @@ def handle_text(
     calendar_path: str | Path | None = None,
     allow_llm: bool = True,
     history: list | None = None,
+    speak_audio: bool = True,
 ) -> str:
-    """`history`: recent (role, text) turns so the LLM follows the conversation."""
+    """`history`: recent (role, text) turns so the LLM follows the conversation.
+    `speak_audio=False` (voice daemon): '... audio' commands do not start their own TTS."""
+    _LOCAL.speak_audio = speak_audio
+    _LOCAL.spoke = False
     env = os.environ if env is None else env
     tz = cp._env_tz(env)
     if now is None:
@@ -684,6 +827,14 @@ def handle_text(
 
 
 def _dispatch(intent: dict, env, now: datetime, tz, calendar_path) -> str:
+    _LOCAL.spoke = False
+    out = _dispatch_raw(intent, env, now, tz, calendar_path)
+    if intent.get("action") in SPEAKABLE and intent.get("op") in (None, "list"):
+        return _read_aloud(out, env, now, calendar_path)
+    return out
+
+
+def _dispatch_raw(intent: dict, env, now: datetime, tz, calendar_path) -> str:
     action = intent.get("action")
     try:
         if action == "help":
@@ -709,7 +860,14 @@ def _dispatch(intent: dict, env, now: datetime, tz, calendar_path) -> str:
                                          day=intent["day"]) or \
                 "Lokasi cuaca belum diset. Ketik: lokasi karawang."
         if action == "briefing":
-            return _briefing_reply(intent.get("day", 0), env, now, calendar_path)
+            return _briefing_reply(intent.get("day", 0), env, now, calendar_path,
+                                   audio=bool(intent.get("audio")))
+        if action == "stocks":
+            return _stocks(intent, env, now)
+        if action == "watchlist":
+            return _watchlist(intent, env)
+        if action == "read_mode":
+            return _set_read_mode(intent.get("on"), env, calendar_path)
         if action == "pi_health":
             return _pi_health(env, now)
         if action == "pomodoro":

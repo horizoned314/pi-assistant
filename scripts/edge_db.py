@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared SQLite store (notes + finance), SD-card friendly.
+"""Shared SQLite store (notes, finance, stock watchlist + daily briefs), SD-card friendly.
 
 Rollback journal (no WAL/-shm files), synchronous=NORMAL, a connection per command and a
 commit only when data actually changes; nothing polls or writes periodically.
@@ -32,6 +32,13 @@ CREATE TABLE IF NOT EXISTS transactions (
     updated TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS tx_ts ON transactions (ts);
+CREATE TABLE IF NOT EXISTS watchlist (
+    ticker TEXT PRIMARY KEY CHECK (length(ticker) = 4), added TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS stock_briefs (
+    day TEXT NOT NULL, scope TEXT NOT NULL, created TEXT NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY (day, scope)
+);
 """
 
 
@@ -52,7 +59,7 @@ def connect(env=None):
     try:
         conn.execute("PRAGMA journal_mode=DELETE")
         conn.execute("PRAGMA synchronous=NORMAL")
-        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='transactions'").fetchone():
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='stock_briefs'").fetchone():
             conn.executescript(SCHEMA)
         yield conn
         if conn.in_transaction:

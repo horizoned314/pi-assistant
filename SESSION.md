@@ -1,35 +1,35 @@
 # SESSION
 
-Phase: 3 live (tombol inline, catatan/keuangan, study bridge, watcher, SD hash-skip); mic menunggu hardware
+Phase: maintenance (Phase 0-3 selesai, live di Pi, dikonfirmasi user 2026-12-24)
 Goal: Personal Edge Assistant, Routine & PC Control di Raspberry Pi 3B headless.
 
 Completed:
-- Phase 1-2: Google Calendar (bridge Apps Script), alarm + wake escalation + briefing (cuaca per jam, lokasi via Telegram), pomodoro, TTS cloud Edge (volume 50%), LLM Groq (penerjemah + konfirmasi), MQTT TLS + agent, Bluetooth speaker.
-- Phase 3 kode: `buttons.py` (token sekali pakai tmpfs), callback di `telegram_bot.py`, snooze alarm, pomodoro `+10m`; `edge_db.py`/`notes.py`/`finance.py` (SQLite + Sheets 2 arah, retry `synced=0`), `study.py` + agent `open_study` (URL hardcode + clipboard), `watch.py` + `edge-watch.timer`, `write_json_if_changed`, `sd_writes.sh`, healthcheck `power` (vcgencmd).
-- Tests: 90 OK lokal & Pi (`test_buttons`, `test_capture`, `test_study`, `test_watch` baru; `voice_prompt` wake-word tanda baca + sapaan `"Halo, saya siap membantu."`).
-- Deploy Pi 2026-12-23: `edge-voice.service` aktif (`plughw:1,0`), `mosquitto` & semua timer aktif; hash-skip OK (mtime `17:25:28` tetap); `sd_writes.sh 1` = `92 KB/min (~129 MB/day)`.
+- Phase 1-3 semua fitur live: Google Calendar (bridge Apps Script) + ICS fallback, alarm + wake escalation + snooze + briefing, Telegram teks/voice/tombol inline, mic lokal (wake word, barge-in), LLM Groq penerjemah + konfirmasi, pomodoro, MQTT TLS + agent laptop + hp via Telegram, catatan/keuangan SQLite + Sheets 2 arah, study bridge, watcher, netwatch, healthcheck daya, Bluetooth speaker.
+- Stack 2026-12-24: AdGuard + ufw + Piper TTS offline + tools (`docs/STACK.md`).
+- 2026-12-24: fix routing `pi status`/`cek status pi`/`pi health` -> `pi_health` (`PI_HEALTH_RE` sebelum parser perangkat; dulu jadi perangkat MQTT "pi"); `status pi` di `llm.SYSTEM`; healthcheck tiap cek terisolasi (`<komponen>_error` + alert warn).
+- 2026-12-24: saham (`stocks.py`: RSS CNBC/Kontan/Liputan6/IDX Channel hari ini, Groq JSON tervalidasi, cache SQLite, `watchlist`, `saham [TICKER] [audio|update]`, `edge-stocks.timer` 08:15/16:30); brief composer (`brief [audio]` + saham + status Pi RAM/daya, seharian); watchlist awal BBCA, INCO.
+- 2026-12-24: saham skip libur BEI; `mode bacakan on|off` + tombol 🔊; Spotify Connect "Pi Assistant" (`scripts/setup_spotify.sh`).
 
-- Netwatch (`edge-netwatch.timer`, WiFi powersave off) + alert Tailscale `warn`; voice barge-in/stop/riwayat + `cuaca [besok]`; briefing besok; laptop agent (systemd user) + hp via Telegram; 2026-12-24: AdGuard+ufw+Piper+tools (`docs/STACK.md`); 107 test OK.
 In Progress:
-- User: deploy versi baru `gcal/Code.gs` (Deploy > Manage > New version) agar Sheets aktif; copy ulang agent ke laptop.
+- Tidak ada. Tunggu bug / fitur berikutnya dari user.
 
 Key Files:
-- `scripts/command_handler.py` (dispatch, tombol, konfirmasi), `scripts/buttons.py`.
-- `scripts/finance.py`, `scripts/notes.py`, `scripts/edge_db.py`, `gcal/Code.gs`.
-- `scripts/watch.py`, `scripts/study.py`, `agent/edge_agent.py`.
-- `docs/VERIFY.md` §14-18.
+- `scripts/command_parser.py` (grammar + `help_text`), `scripts/command_handler.py` (dispatch, tombol, konfirmasi).
+- `scripts/alarm.py`, `scripts/calendar_store.py`, `scripts/voice_prompt.py`, `scripts/telegram_bot.py`.
+- `docs/CONTRACTS.md` (skema), `HANDOFF.md` (akses, deploy, jebakan).
 
-Last Verified: 2026-12-23 - 90 unittest OK lokal & Pi; `sd_writes.sh 1` = 92 KB; `sheet_pull` masih `bad op` (Code.gs belum deploy).
+Last Verified: 2026-12-24 - 126 unittest OK lokal & Pi; live `pi status`, `saham`, `brief audio`, `mode bacakan`, skip libur bursa OK; RAM avail 676 MB (`for t in scripts/test_*.py; do python3 $t; done`).
 
-Next Step: user deploy `gcal/Code.gs` baru, update agent laptop (`open_study`), tes suara mic `"halo pi"` & tombol HP.
+Next Step: cek pesan saham 16:30 di Telegram; lanjut bug/fitur dari user (tanpa batas 1 langkah/sesi).
 
 Blockers / Notes:
-- SD: hash-skip + `TS_NO_LOGS_NO_SUPPORT=true` (tailscaled); sisa tulis = jbd2/wtmp/ssh; zram swap (RAM).
-- `throttled=0x50000`: under-voltage sejak boot -> crash/reboot; adaptor 5V 2.5A wajib.
-- Mic: adaptor headset USB lama = sinyal ~-65 dBFS (hardware, mic tidak masuk); mic Jieli USB OK (-26 dBFS). Wake word `halo pi/pai`; udev+StartLimit fix (dulu `start-limit-hit`).
-- Pairing Bluetooth & voice note HP belum dites; passphrase SSH belum diganti; repo belum `git init`.
+- Daya: `throttled=0x50000` = under-voltage sejak boot; adaptor 5V 2.5A + kabel pendek wajib. Cek `vcgencmd get_throttled` = `0x0`.
+- SD: hash-skip + `TS_NO_LOGS_NO_SUPPORT=true`; journald volatile; sisa tulis = jbd2/wtmp/ssh.
+- Mic: pakai mic Jieli USB (`plughw:1,0`); adaptor headset USB lama rusak (~-65 dBFS).
+- Test yang pakai waktu tetap (`NOW`) harus kirim `now_ts` ke `buttons.consume`/`make`.
+- Passphrase SSH belum diganti. Commit hanya bila user minta.
 
 ## Read Gate
-- Required before edit: `SESSION.md`, `docs/CONTRACTS.md`.
-- Allowed write scope this turn: perbaikan bug dari tes live user.
+- Required before edit: `SESSION.md`; `docs/CONTRACTS.md` bila menyentuh skema/payload/IPC.
+- Allowed write scope this turn: file yang terkait bug/fitur yang diminta user (maks 1-2 file + test-nya).
 - Verification command: `for t in scripts/test_*.py; do python3 $t; done`

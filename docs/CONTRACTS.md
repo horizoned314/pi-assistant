@@ -86,6 +86,7 @@ Dipakai oleh `scripts/healthcheck.py` (disk/ram_swap/systemd/tailscale), alarm T
 - LLM fallback (Groq `openai/gpt-oss-120b`, JSON mode) hanya bila parser gagal: output `{"commands": [<=3 string grammar>], "reply"}`; tiap string di-parse ulang oleh parser. `delete`, `device lock|sleep`, `bluetooth pair` -> `/run/edge-assistant/llm_pending.json` (TTL 180 s), jalan setelah `ya`; `batal` membatalkan; `ya`/`batal` tanpa pending tidak pernah ke LLM.
 
 - `var/location.json`: `{"lat", "lon", "name", "updated"}` dari Location Telegram atau `lokasi <kota>` (geocoding Open-Meteo); prioritas di atas `WEATHER_LAT/LON`.
+- `var/read_aloud.json`: `{"on": bool}` dari `mode bacakan on|off`; tidak ada/rusak = mati.
 
 - `var/volume.json`: `{"level": 0-100}` (skala `amixer -M`); diterapkan sebelum tiap TTS; stage `escalate` selalu 100.
 
@@ -107,6 +108,13 @@ Dipakai oleh `scripts/healthcheck.py` (disk/ram_swap/systemd/tailscale), alarm T
 - `notes(id 6hex, kind note|todo, text<=500, done, created, done_at)`.
 - `transactions(id 6hex, ts, type masuk|keluar, category, amount int>0 <=1e9, note<=120, status aktif|dihapus, updated, synced 0|1)`; `synced=0` = antrean retry Sheets.
 - Google Sheets (bridge `sheet_upsert` / `sheet_pull`): tab `Transaksi` kolom `id, tanggal, waktu, tipe, kategori, nominal, keterangan, status, diubah`; tab `Ringkasan` rumus bulanan/saldo/kategori. Push setelah tiap mutasi + tiap `edge-sync`; pull saat `edge-sync`, `diubah` terbaru menang; baris manual tanpa id diberi id oleh bridge.
+
+## 4c2. Saham (`scripts/stocks.py`, `edge-stocks.timer` hari kerja 08:15 & 16:30 WIB)
+- SQLite `watchlist(ticker 4 huruf PK, added)` maks 30; `stock_briefs(day YYYY-MM-DD, scope all|TICKER, created, data JSON)` retensi 14 hari; cache dipakai bila umur < `STOCK_CACHE_MIN` (180 mnt) atau sumber offline.
+- Ingestion: RSS (default CNBC Indonesia Market, Kontan Investasi, Liputan6 Saham, IDX Channel), hanya item `pubDate` = hari ini WIB, link https di domain feed yang sama, dedup SHA-256 URL (tanpa query) dan judul ternormalisasi; isi artikel `<p>` hanya untuk <= `STOCK_MAX_ARTICLES` item relevan (maks 600 KB/halaman).
+- `data`: `{"day", "scope", "created", "llm", "errors": [domain], "market", "watch_missing": [ticker], "articles": [{"id", "title", "domain", "link", "published", "tickers"}], "stocks": [{"ticker", "in_watchlist", "headlines_count", "sentiment" positif|netral|negatif|campuran|null, "analyst_view", "upside_thesis", "risks", "levels_from_news": {"entry", "tp", "cl"}, "source_domains", "confidence" rendah|sedang|tinggi}]}`.
+- Anti-halusinasi: `in_watchlist`, `headlines_count`, `source_domains` dihitung kode; ticker harus muncul di sumber; level dibuang (`null`, tampil "tidak disebut di berita hari ini") bila ada angka yang tidak tertulis di teks sumber ticker itu. Tanpa Groq: hanya judul + hitungan. Setiap output memuat disclaimer DYOR.
+- Perintah: `saham [TICKER] [audio|update]`, `watchlist [add|del] TICKER...`; `brief [besok] [audio]` menambah 1 baris highlight saham (alarm pagi: cache saja, tanpa jaringan). Timer tidak mengirim saat fokus pomodoro (DND).
 
 ## 4d. Watcher (`edge-watch.timer`, 10 mnt)
 - Config `var/watch.json` `{"version": 1, "targets": [{"id", "url" http|https tanpa userinfo <=300, "diff", "added"}]}` (maks 20, ditulis hanya saat berubah).

@@ -15,6 +15,7 @@ for port in 22/tcp 8883/tcp 53/tcp 53/udp 3000/tcp; do
   sudo ufw allow in on tailscale0 to any port "${port%/*}" proto "${port#*/}" comment edge >/dev/null
 done
 sudo ufw allow from "$LAN" to any port 5353 proto udp comment edge-mdns >/dev/null
+sudo ufw allow from "$LAN" to any port 4070 proto tcp comment edge-spotify >/dev/null  # Spotify Connect (LAN only)
 sudo ufw allow 41641/udp comment tailscale-direct >/dev/null
 echo "== rules to be enabled (LAN $LAN + tailscale0):"
 sudo ufw show added

@@ -55,7 +55,7 @@ def speak_reply(text: str, env, enabled: bool = True) -> None:
     cfg = alarm.tts_config(env)
     if not cfg["enabled"]:
         return
-    spoken = re.sub(r"\s+", " ", text).strip()[:350]
+    spoken = re.sub(r"\s+", " ", text).strip()[:900]
     if not spoken:
         return
     try:
@@ -73,7 +73,7 @@ EMOJI_RE = re.compile("[\U0001F000-\U0001FFFF\u2190-\u21FF\u2300-\u23FF\u2600-\u
 TTS_WORKER = Path(__file__).resolve().parent / "tts_worker.py"
 
 
-def speakable(reply: str) -> str:
+def speakable(reply: str, limit: int = 350) -> str:
     """Telegram-formatted reply -> text worth saying out loud (no emoji names, ids, echoes)."""
     lines = [ln.strip() for ln in reply.splitlines() if ln.strip()]
     if len(lines) > 1:  # "🤖 <command>" lines only echo what the LLM understood
@@ -87,7 +87,7 @@ def speakable(reply: str) -> str:
     text = EMOJI_RE.sub(" ", text).replace(" @ ", " di ")
     text = re.sub(r"\s+([.,!?])", r"\1", re.sub(r"\s+", " ", text)).strip()
     text = re.sub(r"(^|[.!?]\s+)OK\s+", r"\1", text)
-    return re.sub(r"(\.\s*){2,}", ". ", text).strip(" .")[:350]
+    return re.sub(r"(\.\s*){2,}", ". ", text).strip(" .")[:limit]
 
 
 class TtsWorker:
@@ -221,9 +221,9 @@ class Speaker:
                 pass
         return True
 
-    def say(self, text: str) -> None:
+    def say(self, text: str, limit: int = 350) -> None:
         cfg = alarm.tts_config(self.env)
-        spoken = speakable(text)
+        spoken = speakable(text, limit)
         if not spoken or not cfg["enabled"]:
             return
         if self.thread and self.thread.is_alive():
@@ -320,11 +320,12 @@ def process_transcript(
     history: list | None = None,
 ) -> str:
     reply = command_handler.handle_text(
-        transcript, now=now, env=env, calendar_path=calendar_path, history=history
+        transcript, now=now, env=env, calendar_path=calendar_path, history=history,
+        speak_audio=False,  # this process speaks the reply itself
     )
     print(f"Anda: {transcript}", flush=True)
     print(reply, flush=True)
-    speak_reply(reply, env, enabled=speak)
+    speak_reply(getattr(reply, "speech", None) or reply, env, enabled=speak)
     return reply
 
 
@@ -546,7 +547,8 @@ def daemon_loop(env, calendar_path=None) -> int:
                 history += [("user", command[:300]), ("assistant", speakable(reply)[:300])]
                 del history[:-8]  # last 4 turns
                 last_heard = command
-                speaker.say(reply)
+                spoken = getattr(reply, "speech", None)
+                speaker.say(spoken or reply, limit=900 if spoken else 350)
                 followup_until = time.monotonic() + followup_sec  # keep the conversation open
         except Exception as exc:
             print(f"voice: stream error ({type(exc).__name__})", file=sys.stderr)

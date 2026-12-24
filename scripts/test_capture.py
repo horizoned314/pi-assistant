@@ -70,7 +70,7 @@ class NotesTests(Base):
         self.assertIn("ide judul skripsi", listing)
         self.assertIn("IoT", self.ask("cari catatan skripsi"))
         self.assertIn("Tidak ada catatan", self.ask("cari catatan 100%_x"))
-        entry = buttons.consume(self.env, done_btn["callback_data"])
+        entry = buttons.consume(self.env, done_btn["callback_data"], NOW.timestamp())
         self.assertIn("☑ Selesai", command_handler.handle_button(entry, self.env, now=NOW))
         self.assertNotIn("print KRS", self.ask("catatan"))
         self.assertIn("dihapus", self.ask(f"hapus catatan #{ident}"))

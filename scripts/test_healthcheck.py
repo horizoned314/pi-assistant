@@ -280,6 +280,46 @@ class PowerTests(unittest.TestCase):
         self.assertIn("1 MASALAH", out)
         self.assertIn("edge-voice.service failed", out)
 
+    def test_pi_health_routing_word_order(self):
+        import command_parser as cp
+        for text in ("status pi", "pi status", "STATUS PI", "Pi Status?", "cek status pi",
+                     "pi health", "health pi", "status assistant", "pi healthcheck",
+                     "status pi assistant", "cek pi", "kesehatan pi", "status health pi",
+                     "  pi   status ! ", "/status pi"):
+            self.assertEqual(cp.parse_command(text, env={})["action"], "pi_health", text)
+        # Neighbours keep their own routes.
+        self.assertEqual(cp.parse_command("status pomodoro", env={})["op"], "status")
+        self.assertEqual(cp.parse_command("laptop status", env={})["device"], "laptop")
+        self.assertEqual(cp.parse_command("pi volume 50", env={})["action"], "volume")
+
+    def test_pi_health_button_and_failure(self):
+        import buttons
+        import command_handler
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"NOTIFY_STATE_DIR": tmp}
+            with mock.patch.object(healthcheck, "run_checks", return_value=([], {"disk_pct": 14.0})):
+                out = command_handler.handle_text("pi status", env=env)
+            self.assertIn("SEHAT", out)
+            btn = out.buttons["inline_keyboard"][0][0]["callback_data"]
+            with mock.patch.object(healthcheck, "run_checks", side_effect=RuntimeError("boom")):
+                again = command_handler.handle_button(buttons.consume(env, btn), env)
+            self.assertIn("GAGAL dicek (RuntimeError)", again)
+            self.assertIsNotNone(again.buttons)
+
+    def test_run_checks_isolates_broken_probe(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(healthcheck, "check_power", side_effect=ValueError("bad")), \
+                mock.patch.object(healthcheck, "check_tailscale"):
+            meminfo = Path(tmp) / "meminfo"
+            meminfo.write_text("MemTotal: 1000 kB\nMemAvailable: 800 kB\n")
+            alerts, metrics = healthcheck.run_checks(host="pi", env={"DISK_WARN_PCT": "100", "DISK_CRIT_PCT": "100"},
+                                                     meminfo_path=meminfo,
+                                                     disk_path=tmp)
+        self.assertEqual(metrics["power_error"], "ValueError")
+        self.assertIn("ram_pct", metrics)
+        self.assertIn("disk_pct", metrics)
+        self.assertEqual([a["component"] for a in alerts], ["power"])
+
 
 if __name__ == "__main__":
     unittest.main()

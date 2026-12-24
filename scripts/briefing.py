@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Morning briefing text: today's schedule, deadlines (3 days), weather, Pi status."""
+"""Morning brief composer: schedule, deadlines (3 days), weather, Pi status, stock highlight."""
 
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ def hourly_summary(times: list, codes: list, rain: list, from_hour: int):
 
 
 def weather_line(env, timeout: float = 8.0, calendar_path=None,
-                 now: datetime | None = None, day: int = 0) -> str | None:
+                 now: datetime | None = None, day: int = 0, max_spans: int | None = None) -> str | None:
     """Real Open-Meteo forecast; day 0 = rest of today, 1 = tomorrow (whole day)."""
     loc = load_location(env, calendar_path)
     if not loc:
@@ -136,10 +136,23 @@ def weather_line(env, timeout: float = 8.0, calendar_path=None,
     when = " besok" if day == 1 else ""
     line = f"Cuaca{when}{place}: {tmin} sampai {tmax} derajat."
     if spans:
-        line += " " + "; ".join(spans) + "."
+        line += " " + "; ".join(spans[:max_spans]) + "."
         line += (f" Mulai hujan sekitar jam {first_rain}." if first_rain is not None
                  else " Tidak diperkirakan hujan.")
     return line
+
+
+def power_text(throttled: str | None) -> str | None:
+    """vcgencmd get_throttled flags in words (bit0 now, bit16 since boot)."""
+    try:
+        flags = int(str(throttled), 16)
+    except (TypeError, ValueError):
+        return None
+    if flags & 0x1:
+        return "daya kurang sekarang"
+    if flags & 0x4:
+        return "CPU di-throttle"
+    return "pernah kurang daya sejak boot" if flags & 0x10000 else "daya normal"
 
 
 def pi_status_line(env) -> str:
@@ -147,12 +160,38 @@ def pi_status_line(env) -> str:
         alerts, metrics = healthcheck.run_checks(env=env)
     except Exception as exc:
         return f"Status Pi: gagal dicek ({type(exc).__name__})."
-    if alerts:
-        return "Status Pi: " + "; ".join(a["message"] for a in alerts[:3]) + "."
-    disk = metrics.get("disk_pct")
-    ram = metrics.get("ram_pct")
-    detail = f" (disk {round(disk)} persen, RAM {round(ram)} persen)" if disk and ram else ""
-    return f"Status Pi: sehat{detail}."
+    bits = []
+    if metrics.get("ram_pct") is not None:
+        bits.append(f"RAM {round(metrics['ram_pct'])} persen")
+    if metrics.get("disk_pct") is not None:
+        bits.append(f"disk {round(metrics['disk_pct'])} persen")
+    power = power_text(metrics.get("throttled"))
+    if power:
+        bits.append(power)
+    other = [a["message"] for a in alerts if a.get("component") != "power"][:2]
+    head = "Status Pi: " + ("sehat" if not alerts else f"{len(alerts)} masalah")
+    return head + (f", {', '.join(bits)}" if bits else "") + (f". {'; '.join(other)}" if other else "") + "."
+
+
+def stocks_line(env, now: datetime, mode: str = "cache") -> str | None:
+    """Watchlist-first stock highlight; "cache" never touches the network (morning alarm)."""
+    try:
+        import stocks
+
+        return stocks.highlight(stocks.get(env, now, cache_only=mode != "build"))
+    except Exception as exc:
+        print(f"briefing stocks failed: {type(exc).__name__}", file=sys.stderr)
+        return None
+
+
+def speech_text(text: str, limit: int = 850) -> str:
+    """~45-60 s spoken brief: emoji/ids removed, cut at a sentence."""
+    import voice_prompt
+
+    spoken = voice_prompt.speakable(text, limit=limit + 200)
+    if len(spoken) > limit:
+        spoken = spoken[:limit].rsplit(". ", 1)[0] + "."
+    return spoken
 
 
 def _events(calendar_path):
@@ -166,8 +205,10 @@ def _events(calendar_path):
 
 
 def build_briefing(env=None, calendar_path=None, now: datetime | None = None,
-                   weather: bool = True, pi_status: bool = True, day: int = 0) -> str:
-    """day 0 = today (from now), 1 = tomorrow (whole day, deadlines from tomorrow on)."""
+                   weather: bool = True, pi_status: bool = True, day: int = 0,
+                   stocks: str | bool = "cache") -> str:
+    """day 0 = today (from now), 1 = tomorrow (whole day, deadlines from tomorrow on).
+    stocks: "cache" (today's stored brief only), "build" (fetch if missing), False."""
     env = os.environ if env is None else env
     tz = _local_tz()
     now = (now or datetime.now(tz)).astimezone(tz)
@@ -178,7 +219,7 @@ def build_briefing(env=None, calendar_path=None, now: datetime | None = None,
              (f"Briefing untuk besok, {date_text}." if day == 1 else f"Hari ini {date_text}.")]
     rows = sorted(_events(calendar_path), key=lambda r: r[0])
     todays = [
-        f"{s.astimezone(tz):%H:%M} {e.get('title')}"
+        f"{'seharian' if e.get('all_day') else format(s.astimezone(tz), '%H:%M')} {e.get('title')}"
         for s, e in rows
         if s.astimezone(tz).date() == target and e.get("kind") not in ("alarm", "deadline")
     ]
@@ -201,11 +242,15 @@ def build_briefing(env=None, calendar_path=None, now: datetime | None = None,
     else:
         lines.append("Tidak ada deadline dalam 3 hari.")
     if weather:
-        line = weather_line(env, calendar_path=calendar_path, now=now, day=day)
+        line = weather_line(env, calendar_path=calendar_path, now=now, day=day, max_spans=4)
         if line:
             lines.append(line)
     if pi_status and day == 0:
         lines.append(pi_status_line(env))
+    if stocks and day == 0:
+        line = stocks_line(env, now, stocks)
+        if line:
+            lines.append(line)
     return "\n".join(lines)
 
 

@@ -235,6 +235,13 @@ def _strip_kind_prefix(rest: str, default_kind: str = "event"):
     return kind, rest[m.end():].strip()
 
 
+_PI = r"(?:pi assistant|pi|assistant|asisten)"
+_HEALTH = r"(?:status|health ?check|health|kesehatan)"
+PI_HEALTH_RE = re.compile(
+    rf"(?:cek |lihat |info |status )?(?:{_HEALTH} {_PI}|{_PI} {_HEALTH}|kesehatan|health ?check|health)"
+    rf"|cek {_PI}"
+)
+
 WEEKDAYS_RE = re.compile(
     r"\b(?:(?:tiap|setiap)\s+)?(?:hari\s+kerja|weekday|senin\s*(?:-|sampai|s/d|hingga)\s*jum'?at)\b",
     re.IGNORECASE,
@@ -379,6 +386,10 @@ def parse_command(
     if re.fullmatch(r"(bantuan|help|start|menu|halo|hai|\?)", low):
         return {"action": "help"}
 
+    # Before device parsing: "pi status" must never become a device named "pi".
+    if PI_HEALTH_RE.fullmatch(re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", low)).strip()):
+        return {"action": "pi_health"}
+
     if re.fullmatch(
         r"(?:(?:aku|saya|sudah|udah|oke|ok)\s+)*(?:bangun|sudah bangun)"
         r"|(?:stop|matikan|hentikan)\s+alarm",
@@ -399,6 +410,15 @@ def parse_command(
     if m:
         return {"action": "watch_delete", "id": m.group(1)}
 
+    m = READ_MODE_RE.fullmatch(low)
+    if m:
+        on = m.group(1) or m.group(2)
+        return {"action": "read_mode", "on": None if on is None else on in ON_WORDS}
+
+    stock = _parse_stocks(low)
+    if stock:
+        return stock
+
     m = re.fullmatch(r"(?:buatkan |bikin )?(?:materi|belajar)(?: belajar)?\s+(.{2,200}?)"
                      r"(?:\s+(?:ke|di|pakai|via)\s+(claude|gemini))?", s.strip(), re.IGNORECASE)
     if m:
@@ -417,13 +437,11 @@ def parse_command(
     if m:
         return {"action": "weather", "day": 1 if m.group(1) == "besok" else 0}
 
-    m = re.fullmatch(r"(?:(?:berikan|kasih|minta|buatkan) )?(?:briefing|ringkasan)(?: pagi)?"
-                     r"(?: (?:untuk |buat )?(hari ini|besok))?", low)
+    m = re.fullmatch(r"(?:(?:berikan|kasih|minta|buatkan|bacakan) )?(?:briefing|brief|ringkasan)(?: pagi)?"
+                     r"(?: (?:untuk |buat )?(hari ini|besok))?(?: (audio|suara|bacakan))?", low)
     if m:
-        return {"action": "briefing", "day": 1 if m.group(1) == "besok" else 0}
-
-    if re.fullmatch(r"(?:cek |status |info )?(?:kesehatan|health(?:check)?)(?: pi)?|(?:cek |status )pi", low):
-        return {"action": "pi_health"}
+        return {"action": "briefing", "day": 1 if m.group(1) == "besok" else 0,
+                "audio": bool(m.group(2)) or low.startswith("bacakan ")}
 
     if re.fullmatch(r"(?:stop|berhenti|hentikan|selesai|batal)\s+pomodoro|pomodoro\s+(?:stop|selesai)", low):
         return {"action": "pomodoro", "op": "stop"}
@@ -560,6 +578,34 @@ def parse_command(
         return device
 
     raise ParseError("Perintah tidak dikenali. Ketik bantuan.")
+
+
+ON_WORDS = ("on", "aktif", "aktifkan", "nyala", "nyalakan")
+_ONOFF = r"(on|off|aktif|aktifkan|nyala|nyalakan|mati|matikan|nonaktif|nonaktifkan)"
+READ_MODE_RE = re.compile(rf"mode (?:bacakan|baca|suara|read aloud)(?: {_ONOFF})?|(?:bacakan|baca) {_ONOFF}")
+TICKERS_RE = r"((?: [a-z]{4})*)"
+
+
+def _parse_stocks(low: str) -> dict | None:
+    """saham [TICKER] [audio|update]; watchlist add|del|list TICKER..."""
+    m = re.fullmatch(r"(?:berita |info |ringkasan |rekomendasi |analisa |analisis )?saham(?: hari ini)?"
+                     r"(?: ([a-z]{4}))?(?: (audio|suara|bacakan|update|refresh|terbaru))?", low)
+    if m:
+        mode = m.group(2) or ""
+        return {"action": "stocks", "ticker": (m.group(1) or "").upper() or None,
+                "audio": mode in ("audio", "suara", "bacakan"),
+                "force": mode in ("update", "refresh", "terbaru")}
+    m = re.fullmatch(r"(?:watchlist|wl|pantau saham)(?: (add|tambah|del|hapus|remove|list|daftar))?"
+                     + TICKERS_RE, low) \
+        or re.fullmatch(r"(tambah|hapus)(?:kan)? (?:ke |dari )?watchlist" + TICKERS_RE, low)
+    if not m:
+        return None
+    tickers = [t.upper() for t in m.group(2).split()]
+    op = {"add": "add", "tambah": "add", "del": "del", "hapus": "del", "remove": "del"}.get(
+        m.group(1) or "", "add" if tickers else "list")
+    if op != "list" and not tickers:
+        raise ParseError("Sebutkan ticker 4 huruf. Contoh: watchlist add BBCA")
+    return {"action": "watchlist", "op": op, "tickers": tickers}
 
 
 AMOUNT_RE = re.compile(
@@ -699,13 +745,27 @@ def help_text() -> str:
         "• <code>bangun</code>\n\n"
         "━━━━━━━━━━━━━━\n\n"
         "<b>☀️ HARIAN &amp; CUACA</b>\n\n"
-        "▸ <code>briefing [besok]</code>\n"
+        "▸ <code>brief [besok] [audio]</code>\n"
         "▸ <code>cuaca [besok]</code>\n"
         "▸ <code>lokasi &lt;kota&gt;</code>\n\n"
         "Contoh:\n"
-        "• <code>briefing</code>\n"
+        "• <code>brief audio</code>\n"
         "• <code>cuaca</code>\n"
         "• <code>lokasi karawang</code>\n\n"
+        "━━━━━━━━━━━━━━\n\n"
+        "<b>📈 SAHAM (BERITA HARI INI)</b>\n\n"
+        "▸ <code>saham [TICKER] [audio|update]</code>\n"
+        "▸ <code>watchlist [add|del] &lt;TICKER&gt;</code>\n\n"
+        "Contoh:\n"
+        "• <code>watchlist add BBCA INCO</code>\n"
+        "• <code>saham</code>\n"
+        "• <code>saham BBCA audio</code>\n\n"
+        "Bukan saran finansial; level entry/TP/CL hanya bila disebut berita hari ini.\n\n"
+        "━━━━━━━━━━━━━━\n\n"
+        "<b>🔊 MODE BACAKAN</b>\n\n"
+        "▸ <code>mode bacakan [on|off]</code>\n\n"
+        "On: jawaban info (jadwal, cuaca, saham, brief, saldo, status Pi) juga dibacakan di speaker Pi.\n"
+        "Tombol 🔊 Bacakan muncul di jawaban tersebut.\n\n"
         "━━━━━━━━━━━━━━\n\n"
         "<b>🍅 POMODORO</b>\n\n"
         "▸ <code>pomodoro [fokus istirahat panjang]</code>\n"

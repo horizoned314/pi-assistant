@@ -311,15 +311,26 @@ def run_checks(
     cooldown = _env_int(env, "HEALTH_COOLDOWN_SEC", 900, 0, 86400)
     alerts: list[dict] = []
     metrics: dict = {}
-    check_disk(
-        alerts, metrics, host,
+
+    def safe(component: str, fn, *args, **kwargs) -> None:
+        """One broken probe (bad vcgencmd/meminfo output, ...) must not hide the rest."""
+        try:
+            fn(alerts, metrics, host, *args, **kwargs)
+        except Exception as exc:
+            metrics[f"{component}_error"] = type(exc).__name__
+            alerts.append(notify.make_alert(
+                host, "warn", component, f"cek {component} gagal ({type(exc).__name__})", cooldown,
+            ))
+
+    safe(
+        "disk", check_disk,
         path=disk_path or (env.get("DISK_PATH") or "/"),
         warn_pct=_env_int(env, "DISK_WARN_PCT", 85),
         crit_pct=_env_int(env, "DISK_CRIT_PCT", 92),
         cooldown=cooldown,
     )
-    check_ram_swap(
-        alerts, metrics, host,
+    safe(
+        "ram_swap", check_ram_swap,
         meminfo_path=meminfo_path,
         ram_warn=_env_int(env, "RAM_WARN_PCT", 85),
         ram_crit=_env_int(env, "RAM_CRIT_PCT", 95),
@@ -333,11 +344,11 @@ def run_checks(
         if u.strip()
     )
     if units:
-        check_systemd(alerts, metrics, host, units, cooldown)
-    check_power(alerts, metrics, host, cooldown)
+        safe("systemd", check_systemd, units, cooldown)
+    safe("power", check_power, cooldown)
     if _env_bool(env, "TAILSCALE_CHECK", True):
-        check_tailscale(
-            alerts, metrics, host,
+        safe(
+            "tailscale", check_tailscale,
             binary=env.get("TAILSCALE_BIN") or "tailscale",
             cooldown=cooldown,
         )

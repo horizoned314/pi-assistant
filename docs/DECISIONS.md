@@ -30,3 +30,4 @@
 - **Watchdog jaringan (2026-12-23)**: Pi sempat online tapi lepas WiFi (journal volatile, penyebab hilang). `edge-netwatch.timer` (root, 2 mnt): reconnect -> siklus radio -> restart NetworkManager -> reboot setelah ~20 mnt (hanya jika uptime > 30 mnt); log kejadian `var/netwatch.log`. WiFi power-save off (`wifi.powersave = 2`). Alert Tailscale jadi `warn` (dulu `crit` tanpa cooldown = diucapkan tiap 5 mnt).
 - **Healthcheck daya (2026-12-23)**: `vcgencmd get_throttled` (Pi sempat reboot karena under-voltage).
 - **Anti-overlap proses**: timer `.ics`/TTS/healthcheck pakai lockfile/singleton systemd agar tidak menumpuk di RAM 1 GB.
+- **Spotify Connect (2026-12-24)**: raspotify (librespot 0.8, repo apt dtcooper) dipilih vs spotifyd: paket arm64 resmi, ~13 MB RSS, audio cache mati, ALSA `default` (dmix) jadi TTS/alarm tetap bunyi di atas musik; softvol agar volume HP tidak menurunkan alarm. Daemon 24/7 diterima karena ringan; zeroconf port tetap 4070, ufw hanya LAN.

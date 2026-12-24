@@ -1,6 +1,6 @@
 # HANDOFF — Edge Assistant (Raspberry Pi 3B)
 
-Status per 2026-12-23 malam. Baca bersama `AGENTS.md` (aturan), `SESSION.md` (status singkat),
+Status per 2026-12-24: Phase 0-3 selesai dan live (dikonfirmasi user); mode maintenance (debugging + fitur baru). Baca bersama `AGENTS.md` (aturan), `SESSION.md` (status singkat),
 `docs/CONTRACTS.md` (skema/payload), `docs/DECISIONS.md` (alasan arsitektur), `docs/VERIFY.md`
 (langkah verifikasi). Repo git: `origin git@github.com:horizoned314/pi-assistant.git` (branch master); sumber kebenaran = folder laptop
 `~/Documents/edge-assistant-rpi`, di-deploy dengan `rsync` ke Pi.
@@ -14,7 +14,7 @@ Status per 2026-12-23 malam. Baca bersama `AGENTS.md` (aturan), `SESSION.md` (st
 - Deploy: `rsync -a --exclude=__pycache__ scripts systemd agent gcal docs pi@192.168.1.30:/home/pi/edge-assistant-rpi/`
   lalu `sudo cp systemd/<unit> /etc/systemd/system/ && sudo systemctl daemon-reload` bila unit berubah,
   dan `sudo systemctl restart edge-telegram edge-voice` bila kode Python bot/voice berubah.
-- Tes: `for t in scripts/test_*.py; do python3 $t; done` (106 test, semua OK lokal; `test_netwatch.py` pakai fake ip/ping/nmcli).
+- Tes: `for t in scripts/test_*.py; do python3 $t; done` (126 test, semua OK lokal & Pi 2026-12-24; `test_netwatch.py` pakai fake ip/ping/nmcli).
   Pakai `PYTHONDONTWRITEBYTECODE=1`; test harus terisolasi dari `var/` & `/run` asli (pola: env
   `CALENDAR_PATH`/`NOTIFY_STATE_DIR` ke tempdir).
 - Secret hanya di `/home/pi/edge-assistant-rpi/.env` (600): `ICS_URL`, `TELEGRAM_BOT_TOKEN`,
@@ -28,12 +28,14 @@ Status per 2026-12-23 malam. Baca bersama `AGENTS.md` (aturan), `SESSION.md` (st
 | `edge-sync.timer` | 15 mnt | `sync_ics.py`: Google Calendar via bridge (fallback ICS) -> `var/calendar.json` (tulis hanya bila berubah) + retry/pull Sheets |
 | `edge-alarm.timer` | 1 mnt | `pomodoro.py` tick + `alarm.py` (lead/due, wake escalation, snooze, briefing alarm pertama, notif terjadwal ke perangkat) |
 | `edge-healthcheck.timer` | 5 mnt | disk/RAM/swap/systemd/Tailscale(`warn`)/daya (`vcgencmd`) -> TTS + Telegram, cooldown |
+| `edge-stocks.timer` | hari kerja 08:15 & 16:30 WIB | `stocks.py --send --force`: berita saham hari ini -> Telegram (tidak kirim saat fokus pomodoro / libur BEI dari kalender libur Google + 31 Des) |
 | `edge-watch.timer` | 10 mnt | `watch.py`: uptime/TLS/diff situs (alert saat transisi) |
 | `edge-netwatch.timer` | 2 mnt, root | `netwatch.sh`: reconnect WiFi -> radio -> restart NM -> reboot (>20 mnt down, uptime>30 mnt); log `var/netwatch.log` |
 | `edge-telegram.service` | daemon | bot long-polling, tombol inline, LLM, voice note |
 | `edge-voice.service` | daemon | mic USB (Jieli, `plughw:1,0`), wake word, percakapan, barge-in |
 | `mosquitto` | daemon | MQTT 127.0.0.1:1883 + 8883 TLS, ACL `%u` |
 | `edge-bt*.service` | on demand | speaker Bluetooth (polkit: user pi boleh start/stop) |
+| `raspotify.service` | daemon (~13 MB) | Spotify Connect "Pi Assistant" -> 3.5mm (`scripts/setup_spotify.sh`, port 4070 LAN) |
 
 Tambahan 2026-12-24: AdGuard Home (DNS :53, UI :3000), ufw aktif, Piper TTS offline, tool CLI; detail + rollback di `docs/STACK.md`. RAM available ~625 MB. State volatil di `/run/edge-assistant/` (tmpfs). Journald Pi OS volatile.
 
@@ -49,6 +51,11 @@ Tambahan 2026-12-24: AdGuard Home (DNS :53, UI :3000), ufw aktif, Piper TTS offl
 - **Alarm** `alarm.py`, `calendar_store.py` (aturan `repeat: weekdays`, ekspansi 14 hari).
 - **Briefing** `briefing.py`: hari ini / `briefing besok`, cuaca per jam Open-Meteo (`cuaca [besok]`),
   lokasi dari Telegram Location / `lokasi <kota>` (`var/location.json`).
+- **Mode bacakan** `mode bacakan on|off` (`var/read_aloud.json`): jawaban info Telegram (`SPEAKABLE` di
+  `command_handler.py`) dapat tombol 🔊 Bacakan; mode on = juga dibacakan di speaker Pi (sekali per perintah).
+- **Saham** `stocks.py`: RSS CNBC Indonesia Market, Kontan Investasi, Liputan6 Saham, IDX Channel (Bisnis/Investor.id/IDX = 403);
+  hanya terbit hari ini WIB; Groq JSON divalidasi (ticker harus ada di sumber, level entry/TP/CL dibuang bila angkanya
+  tidak tertulis); cache `stock_briefs` 14 hari; `watchlist` SQLite. `brief [audio]` = briefing + highlight saham.
 - **Pomodoro** `pomodoro.py` (25/5/15, `+10m`, DND warn).
 - **Catatan/keuangan** `edge_db.py`, `notes.py`, `finance.py`: SQLite `var/edge.db`; Sheets 2 arah via
   bridge (`sheet_upsert`/`sheet_pull`, trigger `stampEdit`), retry `synced=0`.
@@ -68,13 +75,13 @@ Sheets push/pull (3 baris uji Rp1.000 berstatus `dihapus` di tab Transaksi); bri
 cuaca per jam; laptop agent (status/notif); hp via Telegram; MQTT TLS/ACL/last will; watcher; hash-skip SD;
 mic Jieli level OK + wake word; netwatch jalur sehat.
 
-## 5. Belum dites / terbuka
+## 5. Catatan terbuka
 
-- Tombol inline dari HP asli; alarm + eskalasi + snooze sungguhan; pairing Bluetooth HP.
-- Barge-in & kata stop dengan suara langsung (baru unit test); netwatch saat WiFi benar-benar putus (logika eskalasi sudah dites dengan fake).
-- Kualitas STT kalimat panjang masih kadang salah (contoh "Prih"); alarm salah dengar `#b88f3f` besok
-  07:00 masih ada — tanyakan user sebelum menghapus.
+- 2026-12-24: user konfirmasi semua fitur berfungsi (tombol HP, alarm/snooze, suara, Code.gs baru, agent laptop).
+- Kualitas STT kalimat panjang kadang salah dengar; perbaiki lewat prompt/konteks Whisper bila user lapor.
+- Alarm salah dengar `#b88f3f` ("Prih") mungkin masih ada: tanyakan user sebelum menghapus.
 - Angka tulis SD idle bersih belum didapat (pengukuran selalu tercampur SSH/deploy).
+- Netwatch saat WiFi benar-benar putus baru dites dengan fake ip/ping/nmcli.
 
 ## 6. Masalah hardware (prioritas)
 
@@ -92,10 +99,13 @@ mic Jieli level OK + wake word; netwatch jalur sehat.
 - Apps Script: izin Sheets baru muncul bila fungsi (`setupFinance`) dijalankan manual dari editor;
   trigger simple `onEdit` tidak jalan di script standalone.
 - Jangan kirim perintah perangkat yang mengganggu (sleep/lock) saat tes tanpa izin user.
+- Test dengan waktu tetap (`NOW`) harus memberi `now_ts` ke `buttons.consume`; kalau tidak, test gagal
+  setelah TTL tombol lewat dari tanggal `NOW` (terjadi 2026-12-24 di `test_capture`).
 
 ## 8. Langkah berikutnya yang disarankan
 
-1. Konfirmasi adaptor daya diganti; cek `vcgencmd get_throttled` = `0x0` setelah boot bersih.
-2. Tes suara langsung: "halo pi" -> perintah -> sela saat Pi bicara -> "stop".
-3. Tanyakan user soal alarm "Prih" `#b88f3f`.
+1. Tanya user bug atau fitur berikutnya; satu langkah terverifikasi per sesi (lihat `SESSION.md`).
+2. Fitur baru: tambah grammar di `command_parser.py` + `help_text()`, dispatch di `command_handler.py`,
+   daftar perintah di `llm.SYSTEM`, test di `scripts/test_*.py`, dan `docs/CONTRACTS.md` bila ada skema baru.
+3. Konfirmasi adaptor daya diganti; cek `vcgencmd get_throttled` = `0x0` setelah boot bersih.
 4. Commit hanya bila user minta; cek `git ls-files` tidak memuat `.env`, `var/`, `.venv*`.
